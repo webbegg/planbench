@@ -1,10 +1,10 @@
-import type { JSONContent } from '@tiptap/core'
-import { useDebounceFn } from '@vueuse/core'
 import type { Notebook } from '#shared/types/notebook'
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
-/** Loads one notebook and autosaves its document and settings. */
+export type NotebookSavePatch = Partial<Pick<Notebook, 'title' | 'repoPath' | 'doc' | 'docMarkdown'>>
+
+/** Loads one notebook and saves document/settings patches. */
 export async function useNotebook(id: string) {
   // Composables needing the Nuxt instance must run before the first await
   const toast = useToast()
@@ -12,7 +12,7 @@ export async function useNotebook(id: string) {
   const saveError = ref<string>()
   const { data: notebook, error } = await useFetch<Notebook>(`/api/notebooks/${id}`)
 
-  async function save(patch: Partial<Pick<Notebook, 'title' | 'repoPath' | 'doc'>>) {
+  async function save(patch: NotebookSavePatch) {
     saveState.value = 'saving'
     try {
       const updated = await api<Notebook>(`/api/notebooks/${id}`, { method: 'PATCH', body: patch })
@@ -27,7 +27,5 @@ export async function useNotebook(id: string) {
     }
   }
 
-  const saveDoc = useDebounceFn((doc: JSONContent) => save({ doc }), 800)
-
-  return { notebook, error, saveState, saveError, save, saveDoc }
+  return { notebook, error, saveState, saveError, save }
 }
