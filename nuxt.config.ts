@@ -20,10 +20,12 @@ export default defineNuxtConfig({
   runtimeConfig: {
     // Comma-separated hostnames allowed besides loopback (NUXT_ALLOWED_HOSTS)
     allowedHosts: '',
-    // Override with NUXT_AI_FAST_MODEL / NUXT_AI_MODEL
+    // Override with NUXT_AI_FAST_MODEL / NUXT_AI_MODEL / NUXT_AI_AGENT_MODEL
     ai: {
       fastModel: 'claude-haiku-5-5',
-      model: 'claude-sonnet-5-5'
+      model: 'claude-sonnet-5-5',
+      // Claude Agent SDK model for "Build intent"
+      agentModel: 'claude-opus-5-5'
     },
     // Source adapters. NUXT_GITHUB_TOKEN (falls back to GITHUB_TOKEN at runtime)
     github: {

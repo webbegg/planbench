@@ -22,6 +22,31 @@ Source adapters read these optional variables from `.env`:
 
 Plain URLs and PDFs need no configuration.
 
+Models can be overridden with `NUXT_AI_FAST_MODEL` (completions, summaries), `NUXT_AI_MODEL` (clarifying questions) and `NUXT_AI_AGENT_MODEL` (the "Build intent" agent, default `claude-opus-5-5`).
+
+## Build intent
+
+Set a **Target repository** (absolute path) in the notebook settings, then click **Build intent** in the header.
+
+1. The current notes are saved, and artifactos writes `intent/<slug>/context/` into the repo: `notebook.md`, `sources.md` and one `sources/<id>.md` snapshot per resource. These files are overwritten on every build.
+2. A [Claude Agent SDK](https://docs.claude.com/en/api/agent-sdk/overview) agent runs with `cwd` = the repo. It reads the repo's `CLAUDE.md` / `AGENTS.md`, explores the code and writes `INTENT.md`, `spec.md`, `decisions.md`, `open-questions.md`, `context/codebase.md` and optionally `plan.md`.
+3. The slideover shows live progress (polled every 1.5 s) and lets you cancel the run and preview the generated files. A run that ends without `INTENT.md` is marked as failed.
+
+The agent needs `ANTHROPIC_API_KEY`; without it the endpoint answers 503. Build history is in memory and is lost when the server restarts. Only one build per notebook runs at a time.
+
+### Agent tool policy
+
+The agent works in your real repository, so every tool call goes through a policy (`server/intent/agent-policy.ts`). It is enforced both as `canUseTool` and as a `PreToolUse` hook, so permission rules in the repo's `.claude/settings.json` cannot pre-approve anything it denies.
+
+| Tools | Rule |
+|---|---|
+| `Read`, `Glob`, `Grep`, `LS`, `NotebookRead`, `TodoWrite` | Allowed for paths inside the repo only. Symlinks are resolved, glob patterns cannot be absolute or contain `..`, and `.env` / `.env.*` files are not readable (`.env.example` is). |
+| `Write`, `Edit`, `MultiEdit` | Allowed only inside `intent/<slug>/`, and never on `context/notebook.md`, `context/sources.md`, `context/.generated` or `context/sources/`. |
+| `mcp__github__*` | Only `get_*`, `list_*` and `search_*`. The GitHub MCP server (`https://api.githubcopilot.com/mcp/`) is configured only when `NUXT_GITHUB_TOKEN` / `GITHUB_TOKEN` is set. Other MCP servers (`.mcp.json`, user config) are not loaded. |
+| Everything else (`Bash`, `WebFetch`, `WebSearch`, `Task`, `NotebookEdit`, other MCP tools) | Denied. |
+
+No Claude Code settings are loaded (`settingSources: []`), so hooks, allow rules and MCP servers defined in the target repo's `.claude/` or `.mcp.json` never run. The agent reads `CLAUDE.md` / `AGENTS.md` as plain files.
+
 ## Security model (local-first)
 
 artifactos is a single-user app that runs on your machine. It reads your tokens and writes files into the repos you point it at.

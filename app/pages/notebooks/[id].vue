@@ -90,6 +90,15 @@ const asideTabs = [
   { label: 'Questions', icon: 'i-lucide-circle-help', slot: 'questions' as const }
 ] satisfies TabsItem[]
 
+const buildOpen = ref(false)
+
+// Flush the pending autosave so the build reads the latest notes
+async function flushSave() {
+  if (!notebook.value) return
+  await save({ doc: notebook.value.doc, docMarkdown: getEditor()?.getMarkdown() })
+  if (saveState.value === 'error') throw new Error('Could not save the notebook before building')
+}
+
 const settingsOpen = ref(false)
 const settings = reactive({ title: notebook.value?.title ?? '', repoPath: notebook.value?.repoPath ?? '' })
 
@@ -142,6 +151,21 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
         aria-label="Notebook settings"
         @click="settingsOpen = true"
       />
+
+      <UTooltip
+        text="Set a target repository in notebook settings"
+        :disabled="!!notebook.repoPath"
+      >
+        <span>
+          <UButton
+            icon="i-lucide-hammer"
+            label="Build intent"
+            size="sm"
+            :disabled="!notebook.repoPath"
+            @click="buildOpen = true"
+          />
+        </span>
+      </UTooltip>
     </AppHeader>
 
     <div class="flex">
@@ -200,6 +224,14 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
     <AddResourceModal
       v-model:open="addOpen"
       @added="(source: Source) => insertResource(source)"
+    />
+
+    <BuildIntentSlideover
+      v-model:open="buildOpen"
+      :notebook-id="id"
+      :slug="notebook.slug"
+      :repo-path="notebook.repoPath"
+      :before-start="flushSave"
     />
 
     <USlideover
