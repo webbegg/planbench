@@ -1,0 +1,31 @@
+import type { JSONContent } from '@tiptap/core'
+
+export type SourceType = 'note' | 'url' | 'pdf' | 'github' | 'jira'
+
+export interface Notebook {
+  id: string
+  title: string
+  /** Filename-safe folder name used for `intent/<slug>/`. */
+  slug: string
+  /** Absolute path of the target repository the INTENT pack is written into. */
+  repoPath?: string
+  /** Editor document (TipTap JSON). */
+  doc?: JSONContent
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Source {
+  id: string
+  notebookId: string
+  type: SourceType
+  url?: string
+  title: string
+  /** Normalized markdown snapshot of the resource. */
+  markdown: string
+  /** Adapter-specific metadata (status, author, labels, repo, ...). */
+  meta: Record<string, unknown>
+  /** AI summary with quotes, filled on demand. */
+  summary?: string
+  fetchedAt: string
+}

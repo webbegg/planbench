@@ -29,6 +29,13 @@ export default defineNuxtConfig({
 
   compatibilityDate: '2026-06-30',
 
+  nitro: {
+    storage: {
+      // Local-first persistence for notebooks and source snapshots
+      artifactos: { driver: 'fs', base: './.data/artifactos' }
+    }
+  },
+
   vite: {
     optimizeDeps: {
       include: [
