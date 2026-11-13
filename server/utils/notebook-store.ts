@@ -38,7 +38,7 @@ function validateTitle(title: unknown): string {
 }
 
 export type NotebookInput = Pick<Notebook, 'title'> & Partial<Pick<Notebook, 'repoPath'>>
-export type NotebookPatch = Partial<Pick<Notebook, 'title' | 'repoPath' | 'doc'>>
+export type NotebookPatch = Partial<Pick<Notebook, 'title' | 'repoPath' | 'doc' | 'docMarkdown'>>
 export type SourceInput = Omit<Source, 'id' | 'notebookId' | 'fetchedAt'> & { fetchedAt?: string }
 export type SourcePatch = Partial<Omit<Source, 'id' | 'notebookId'>>
 
@@ -96,6 +96,7 @@ export function createNotebookStore(storage: Storage) {
       ...(patch.title !== undefined && { title: validateTitle(patch.title) }),
       ...(patch.repoPath !== undefined && { repoPath: await validateRepoPath(patch.repoPath) }),
       ...(patch.doc !== undefined && { doc: patch.doc }),
+      ...(patch.docMarkdown !== undefined && { docMarkdown: patch.docMarkdown }),
       updatedAt: new Date().toISOString()
     }
     await storage.setItem(nbKey(id), next)

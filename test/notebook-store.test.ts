@@ -40,6 +40,13 @@ describe('notebooks', () => {
     expect(updated.updatedAt >= nb.updatedAt).toBe(true)
   })
 
+  it('stores the markdown export of the document', async () => {
+    const nb = await store.create({ title: 'Md' })
+    const updated = await store.update(nb.id, { docMarkdown: '# Goal' })
+    expect(updated.docMarkdown).toBe('# Goal')
+    expect((await store.get(nb.id))?.docMarkdown).toBe('# Goal')
+  })
+
   it('accepts an existing absolute directory as repoPath', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'artifactos-'))
     const nb = await store.create({ title: 'Repo', repoPath: dir })

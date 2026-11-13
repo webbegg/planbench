@@ -11,6 +11,8 @@ export interface Notebook {
   repoPath?: string
   /** Editor document (TipTap JSON). */
   doc?: JSONContent
+  /** Markdown export of `doc` (resource blocks render as `[src:<id>]` citations). */
+  docMarkdown?: string
   createdAt: string
   updatedAt: string
 }
