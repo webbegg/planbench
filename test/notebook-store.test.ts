@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createStorage } from 'unstorage'
@@ -65,6 +65,49 @@ describe('notebooks', () => {
   it('rejects an empty title and unknown ids', async () => {
     await expect(store.create({ title: '  ' })).rejects.toBeInstanceOf(NotebookError)
     await expect(store.update('nope', { title: 'x' })).rejects.toThrow('Notebook not found')
+  })
+})
+
+describe('progressDoc', () => {
+  async function setup() {
+    const base = await mkdtemp(join(tmpdir(), 'artifactos-progress-'))
+    const root = join(base, '.brigadev')
+    await mkdir(join(root, 'proj', 'tasks'), { recursive: true })
+    const doc = join(root, 'proj', 'tasks', 'feature.md')
+    await writeFile(doc, '# Feature\n')
+    const outside = join(base, 'outside.md')
+    await writeFile(outside, '# Outside\n')
+    const s = createNotebookStore(createStorage(), { brigadevRoot: root })
+    const nb = await s.create({ title: 'Progress' })
+    return { base, root, doc, outside, s, nb }
+  }
+
+  it('accepts a markdown file inside the brigadev root and clears it with an empty string', async () => {
+    const { doc, s, nb } = await setup()
+    expect((await s.update(nb.id, { progressDoc: doc })).progressDoc).toBe(doc)
+    expect((await s.update(nb.id, { progressDoc: '' })).progressDoc).toBeUndefined()
+  })
+
+  it('rejects relative, non-markdown, outside, missing and symlink-escaping paths with 400', async () => {
+    const { root, outside, s, nb } = await setup()
+    const txt = join(root, 'proj', 'notes.txt')
+    await writeFile(txt, 'x')
+    const link = join(root, 'proj', 'tasks', 'escape.md')
+    await symlink(outside, link)
+    const cases = [
+      'proj/tasks/feature.md',
+      txt,
+      outside,
+      join(root, 'proj', 'tasks', 'missing.md'),
+      link,
+      join(root, 'proj', 'tasks', '..', '..', '..', 'outside.md')
+    ]
+    for (const progressDoc of cases) {
+      const err = await s.update(nb.id, { progressDoc }).catch(e => e)
+      expect(err, progressDoc).toBeInstanceOf(NotebookError)
+      expect(err.status).toBe(400)
+    }
+    expect((await s.get(nb.id))?.progressDoc).toBeUndefined()
   })
 })
 

@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises'
 import { isAbsolute, normalize } from 'node:path'
 import type { Storage } from 'unstorage'
 import type { Notebook, Source } from '../../shared/types/notebook'
+import { defaultBrigadevRoot, ProgressDocError, resolveBrigadevDoc } from '../progress/brigadev'
 
 /** Validation or lookup failure the API turns into a 4xx. */
 export class NotebookError extends Error {
@@ -32,13 +33,25 @@ async function validateRepoPath(repoPath: string | undefined): Promise<string | 
   return normalized
 }
 
+/** `progressDoc`: an existing `.md` inside the brigadev root (symlinks resolved); '' clears it. */
+async function validateProgressDoc(path: string | undefined, root: string): Promise<string | undefined> {
+  if (path === undefined || path === '') return undefined
+  try {
+    await resolveBrigadevDoc(path, root)
+  } catch (err) {
+    if (err instanceof ProgressDocError) throw new NotebookError(err.message)
+    throw err
+  }
+  return normalize(path)
+}
+
 function validateTitle(title: unknown): string {
   if (typeof title !== 'string' || !title.trim()) throw new NotebookError('title is required')
   return title.trim().slice(0, 200)
 }
 
 export type NotebookInput = Pick<Notebook, 'title'> & Partial<Pick<Notebook, 'repoPath'>>
-export type NotebookPatch = Partial<Pick<Notebook, 'title' | 'repoPath' | 'doc' | 'docMarkdown'>>
+export type NotebookPatch = Partial<Pick<Notebook, 'title' | 'repoPath' | 'progressDoc' | 'doc' | 'docMarkdown'>>
 export type SourceInput = Omit<Source, 'id' | 'notebookId' | 'fetchedAt'> & { fetchedAt?: string }
 export type SourcePatch = Partial<Omit<Source, 'id' | 'notebookId'>>
 
@@ -46,7 +59,13 @@ export type SourcePatch = Partial<Omit<Source, 'id' | 'notebookId'>>
  * Notebook persistence behind a small interface so the local fs driver can be
  * swapped for a hosted backend later. Keys: `notebooks:<id>`, `sources:<notebookId>:<id>`.
  */
-export function createNotebookStore(storage: Storage) {
+export interface NotebookStoreOptions {
+  /** Folder `progressDoc` must live in (default `~/.brigadev`). */
+  brigadevRoot?: string
+}
+
+export function createNotebookStore(storage: Storage, options: NotebookStoreOptions = {}) {
+  const brigadevRoot = options.brigadevRoot || defaultBrigadevRoot()
   const nbKey = (id: string) => `notebooks:${id}`
   const srcPrefix = (notebookId: string) => `sources:${notebookId}`
   const srcKey = (notebookId: string, id: string) => `${srcPrefix(notebookId)}:${id}`
@@ -95,6 +114,7 @@ export function createNotebookStore(storage: Storage) {
       ...nb,
       ...(patch.title !== undefined && { title: validateTitle(patch.title) }),
       ...(patch.repoPath !== undefined && { repoPath: await validateRepoPath(patch.repoPath) }),
+      ...(patch.progressDoc !== undefined && { progressDoc: await validateProgressDoc(patch.progressDoc, brigadevRoot) }),
       ...(patch.doc !== undefined && { doc: patch.doc }),
       ...(patch.docMarkdown !== undefined && { docMarkdown: patch.docMarkdown }),
       updatedAt: new Date().toISOString()
@@ -138,7 +158,7 @@ export function createNotebookStore(storage: Storage) {
     await storage.removeItem(srcKey(notebookId, id))
   }
 
-  return { list, get, require, create, update, remove, listSources, getSource, addSource, updateSource, removeSource }
+  return { brigadevRoot, list, get, require, create, update, remove, listSources, getSource, addSource, updateSource, removeSource }
 }
 
 export type NotebookStore = ReturnType<typeof createNotebookStore>

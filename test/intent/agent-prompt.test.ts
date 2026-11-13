@@ -50,6 +50,16 @@ describe('buildIntentPrompt', () => {
     expect(prompt).toMatch(/rejected alternatives/i)
   })
 
+  it('asks for progress.md in artifactos-progress v1 and tells harnesses to keep it updated', () => {
+    expect(prompt).toContain(`${dir}/progress.md`)
+    expect(prompt).toContain('<!-- artifactos-progress v1 -->')
+    expect(prompt).toContain('| id | task | status | spec | evidence |')
+    expect(prompt).toMatch(/T1\.\.Tn/)
+    expect(prompt).toMatch(/pending \| in_progress \| done \| blocked \| dropped/)
+    expect(prompt).toContain('How to track progress')
+    expect(prompt).toMatch(/append.*## Log/i)
+  })
+
   it('requires citations and clarification markers', () => {
     expect(all).toContain('[src:<id>]')
     expect(all).toContain('[NEEDS CLARIFICATION:')

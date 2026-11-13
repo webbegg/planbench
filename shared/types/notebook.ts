@@ -9,6 +9,8 @@ export interface Notebook {
   slug: string
   /** Absolute path of the target repository the INTENT pack is written into. */
   repoPath?: string
+  /** Absolute path of a brigadev feature doc (`~/.brigadev/<project>/tasks/<feature>.md`) to track progress from. */
+  progressDoc?: string
   /** Editor document (TipTap JSON). */
   doc?: JSONContent
   /** Markdown export of `doc` (resource blocks render as `[src:<id>]` citations). */

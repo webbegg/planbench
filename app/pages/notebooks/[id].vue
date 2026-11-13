@@ -87,8 +87,13 @@ const editorSuggestions: EditorSuggestionMenuItem[][] = [[{
 const asideOpen = ref(false)
 const asideTabs = [
   { label: 'Sources', icon: 'i-lucide-library', slot: 'sources' as const },
-  { label: 'Questions', icon: 'i-lucide-circle-help', slot: 'questions' as const }
+  { label: 'Questions', icon: 'i-lucide-circle-help', slot: 'questions' as const },
+  { label: 'Progress', icon: 'i-lucide-list-checks', slot: 'progress' as const }
 ] satisfies TabsItem[]
+
+function setProgressDoc(value: string | undefined) {
+  if (notebook.value) notebook.value.progressDoc = value
+}
 
 const buildOpen = ref(false)
 
@@ -215,6 +220,15 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
               :notebook-id="id"
               class="pt-3"
               @insert="insertQuestions"
+            />
+          </template>
+          <template #progress>
+            <ProgressPanel
+              :notebook-id="id"
+              :slug="notebook.slug"
+              :progress-doc="notebook.progressDoc"
+              class="pt-3"
+              @update:progress-doc="setProgressDoc"
             />
           </template>
         </UTabs>

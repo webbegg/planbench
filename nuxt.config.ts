@@ -20,6 +20,10 @@ export default defineNuxtConfig({
   runtimeConfig: {
     // Comma-separated hostnames allowed besides loopback (NUXT_ALLOWED_HOSTS)
     allowedHosts: '',
+    // Root that brigadev feature docs must live in (NUXT_PROGRESS_BRIGADEV_ROOT); empty = ~/.brigadev
+    progress: {
+      brigadevRoot: ''
+    },
     // Override with NUXT_AI_FAST_MODEL / NUXT_AI_MODEL / NUXT_AI_AGENT_MODEL
     ai: {
       fastModel: 'claude-haiku-5-5',

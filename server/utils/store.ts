@@ -6,7 +6,9 @@ let store: NotebookStore | undefined
 
 /** App-wide notebook store on the `artifactos` storage mount (fs in `.data/artifactos` by default). */
 export function useNotebookStore() {
-  store ??= createNotebookStore(useStorage('artifactos'))
+  store ??= createNotebookStore(useStorage('artifactos'), {
+    brigadevRoot: useRuntimeConfig().progress.brigadevRoot || undefined
+  })
   return store
 }
 

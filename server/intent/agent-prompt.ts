@@ -1,4 +1,5 @@
 import type { Notebook, Source } from '../../shared/types/notebook'
+import { PROGRESS_MARKER } from '../progress/protocol'
 
 export interface BuildIntentPromptInput {
   notebook: Notebook
@@ -60,11 +61,30 @@ export function buildIntentPrompt({ notebook, sources, intentRelDir, githubMcp =
     '',
     '## 3. Write the pack',
     `- \`${dir}/INTENT.md\`: the entry point other agents read first. Keep it short (about one page): problem, goal, non-goals, success criteria, and links to the other files.`,
+    `  End it with a "How to track progress" section telling the implementing harness to keep \`${dir}/progress.md\` current as it works:`,
+    '  set the status cell when a task starts, finishes or gets blocked, fill the evidence cell (commit, PR, test output),',
+    '  and append one `- <ISO time> <task id> <what happened>` line to ## Log for every change. Never delete rows; mark them dropped.',
     `- \`${dir}/spec.md\`: user stories P1..Pn by priority, each with Given / When / Then acceptance scenarios; functional requirements FR-001, FR-002, ...; success criteria SC-001, SC-002, ... (measurable).`,
     `- \`${dir}/decisions.md\`: ADR-lite entries (context, decision, consequences) with the rejected alternatives and why.`,
     `- \`${dir}/open-questions.md\`: every open question and gap, each tied to the requirement or decision it blocks.`,
     `- \`${dir}/context/codebase.md\`: relevant modules and paths, how they fit together, conventions to follow (naming, testing, error handling), and risks.`,
     `- \`${dir}/plan.md\` (optional): a high-level implementation outline only when the context makes it clear.`,
+    `- \`${dir}/progress.md\`: the progress tracker (artifactos-progress v1) with tasks T1..Tn derived from the plan/spec, all with status pending and the spec ids they cover. Use exactly this format:`,
+    '',
+    '```markdown',
+    `# Progress: ${oneLine(notebook.title)}`,
+    PROGRESS_MARKER,
+    '',
+    '## Tasks',
+    '| id | task | status | spec | evidence |',
+    '| --- | --- | --- | --- | --- |',
+    '| T1 | Short task title | pending | FR-001, P1 | |',
+    '',
+    '## Log',
+    '- <ISO time> progress.md created',
+    '```',
+    '',
+    '  status is one of: pending | in_progress | done | blocked | dropped. Escape a literal pipe inside a cell as `\\|`.',
     '',
     '## Rules',
     '- Cite `[src:<id>]` after every requirement, criterion or decision drawn from a source.',

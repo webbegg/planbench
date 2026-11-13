@@ -47,6 +47,28 @@ The agent works in your real repository, so every tool call goes through a polic
 
 No Claude Code settings are loaded (`settingSources: []`), so hooks, allow rules and MCP servers defined in the target repo's `.claude/` or `.mcp.json` never run. The agent reads `CLAUDE.md` / `AGENTS.md` as plain files.
 
+## Track implementation progress
+
+The notebook's **Progress** tab shows how the implementation is going: tasks grouped by status, a done/total bar (dropped tasks are not counted), the log, and the repo's commits since the notebook was created, tagged with the task ids their subjects mention (`T3`). It refreshes every 5 s while the tab is open and the browser tab is visible.
+
+It reads two sources:
+
+- **Protocol**: `intent/<slug>/progress.md` in the target repo. The build agent creates it, and `INTENT.md` tells the implementing harness to keep it updated. Any harness can follow the format:
+
+  ```markdown
+  # Progress: <feature title>
+  <!-- artifactos-progress v1 -->
+  ## Tasks
+  | id | task | status | spec | evidence |
+  | --- | --- | --- | --- | --- |
+  | T1 | Short task title | pending | S1 | commit abc123 / PR #12 / test output |
+  ## Log
+  - 2026-11-13T10:00Z T1 started
+  ```
+
+  `status` is `pending`, `in_progress`, `done`, `blocked` or `dropped` (case-insensitive; `in progress` and `wip` are read as `in_progress`, `todo` as `pending`). An unknown status shows as pending with a warning. Write a literal `|` inside a cell as `\|`.
+- **Brigadev**: a brigadev feature doc (`~/.brigadev/<project>/tasks/<feature>.md`), set in the tab. Its `## Tasks` lines (`- T1 [S1] inline: text. Status: done (evidence)`) and `## Log` are mapped onto the same view. Only `.md` files whose real path is inside `~/.brigadev/` are accepted.
+
 ## Security model (local-first)
 
 artifactos is a single-user app that runs on your machine. It reads your tokens and writes files into the repos you point it at.

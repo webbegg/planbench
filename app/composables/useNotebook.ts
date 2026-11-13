@@ -2,7 +2,7 @@ import type { Notebook } from '#shared/types/notebook'
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
-export type NotebookSavePatch = Partial<Pick<Notebook, 'title' | 'repoPath' | 'doc' | 'docMarkdown'>>
+export type NotebookSavePatch = Partial<Pick<Notebook, 'title' | 'repoPath' | 'doc' | 'docMarkdown' | 'progressDoc'>>
 
 /** Loads one notebook and saves document/settings patches. */
 export async function useNotebook(id: string) {
