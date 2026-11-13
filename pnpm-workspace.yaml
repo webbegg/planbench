@@ -4,3 +4,8 @@ allowBuilds:
   esbuild: false
   unrs-resolver: false
   vue-demi: false
+
+overrides:
+  # Same pin as the Nuxt editor template: newer swrv breaks @ai-sdk/vue during SSR
+  # ("useSWRV must be called inside setup()")
+  swrv: 1.1.0
