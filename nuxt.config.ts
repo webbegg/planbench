@@ -18,6 +18,8 @@ export default defineNuxtConfig({
   },
 
   runtimeConfig: {
+    // Comma-separated hostnames allowed besides loopback (NUXT_ALLOWED_HOSTS)
+    allowedHosts: '',
     // Override with NUXT_AI_FAST_MODEL / NUXT_AI_MODEL
     ai: {
       fastModel: 'claude-haiku-5-5',
