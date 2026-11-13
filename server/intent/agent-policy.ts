@@ -95,13 +95,30 @@ function ambiguousPath(value: string): boolean {
 }
 
 /**
- * Grep globs must select files by extension (`*.ts`, `**\/*.{ts,vue}`, `src/**\/*.md`), which can never
- * match `.env` / `.env.local`. Anything broader (`*`, `.*`, `{.env,x}`) could search secret contents.
+ * Grep globs must select files by a known source/doc extension (`*.ts`, `**\/*.{ts,vue}`, `src/**\/*.md`).
+ * ripgrep's --glob overrides --type and .gitignore and searches hidden files, so `*.local` would match
+ * `.env.local`: an allowlist of extensions is the only shape that can't reach env files.
  */
-const SAFE_GREP_GLOB_RE = /^(?:[\w.-]+\/|\*\*\/)*\*\.(?:[A-Za-z0-9]+|\{[A-Za-z0-9]+(?:,[A-Za-z0-9]+)*\})$/
+const GREP_GLOB_RE = /^(?:[\w.-]+\/|\*\*\/)*\*\.(?:([A-Za-z0-9]+)|\{([A-Za-z0-9]+(?:,[A-Za-z0-9]+)*)\})$/
+const SEARCHABLE_EXTENSIONS = new Set([
+  'ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'vue', 'svelte', 'astro',
+  'md', 'mdx', 'txt', 'json', 'jsonc', 'yaml', 'yml', 'toml', 'xml', 'graphql', 'gql', 'prisma', 'sql', 'proto',
+  'css', 'scss', 'sass', 'less', 'html',
+  'py', 'go', 'rs', 'java', 'kt', 'kts', 'scala', 'rb', 'php', 'cs', 'fs', 'swift', 'm', 'mm', 'c', 'h', 'cc', 'cpp', 'hpp',
+  'dart', 'ex', 'exs', 'erl', 'clj', 'lua', 'r', 'zig', 'tf', 'hcl', 'gradle'
+])
+/** ripgrep `--type` names whose globs are plain source/doc extensions (never `.env*`). */
+const SEARCHABLE_RG_TYPES = new Set([
+  'ts', 'js', 'vue', 'svelte', 'md', 'markdown', 'json', 'yaml', 'toml', 'xml', 'graphql', 'protobuf', 'sql',
+  'css', 'sass', 'less', 'html', 'py', 'go', 'rust', 'java', 'kotlin', 'scala', 'ruby', 'php', 'csharp', 'fsharp',
+  'swift', 'objc', 'c', 'cpp', 'dart', 'elixir', 'erlang', 'clojure', 'lua', 'r', 'zig', 'terraform', 'gradle'
+])
 
 function isSafeGrepGlob(glob: string): boolean {
-  return SAFE_GREP_GLOB_RE.test(glob) && !/env/i.test(glob)
+  const match = GREP_GLOB_RE.exec(glob)
+  if (!match) return false
+  const extensions = (match[1] ?? match[2] ?? '').toLowerCase().split(',')
+  return extensions.every(ext => SEARCHABLE_EXTENSIONS.has(ext))
 }
 
 export function createToolPolicy({ repoPath, intentDir }: ToolPolicyOptions): ToolPolicy {
@@ -137,13 +154,16 @@ export function createToolPolicy({ repoPath, intentDir }: ToolPolicyOptions): To
   /** Directory-wide Grep must be narrowed by `type` or an extension glob so it can't read `.env` contents. */
   function checkGrepScope(input: Record<string, unknown>): PermissionResult | undefined {
     const { glob, type, path } = input
-    if (typeof type === 'string' && type && !/env/i.test(type)) return undefined
-    if (typeof type === 'string' && /env/i.test(type)) return deny('Grep: env-like file types are not allowed')
-    if (typeof glob === 'string' && glob) {
-      return isSafeGrepGlob(glob)
-        ? undefined
-        : deny(`Grep: glob "${glob}" is too broad; select files by extension, e.g. "*.ts" or "**/*.{ts,vue}"`)
+    const hasType = typeof type === 'string' && type !== ''
+    const hasGlob = typeof glob === 'string' && glob !== ''
+    // Both are checked: a glob overrides the type filter in ripgrep
+    if (hasType && !SEARCHABLE_RG_TYPES.has((type as string).toLowerCase())) {
+      return deny(`Grep: type "${type}" is not allowed; use a source/doc type such as "ts", "vue", "md", "py"`)
     }
+    if (hasGlob && !isSafeGrepGlob(glob as string)) {
+      return deny(`Grep: glob "${glob}" is not allowed; select files by source/doc extension, e.g. "*.ts" or "**/*.{ts,vue}"`)
+    }
+    if (hasType || hasGlob) return undefined
     // A single, already-checked regular file needs no narrowing
     if (typeof path === 'string' && path) {
       try {
@@ -164,7 +184,7 @@ export function createToolPolicy({ repoPath, intentDir }: ToolPolicyOptions): To
       for (const key of ['pattern', 'glob'] as const) {
         if (key === 'pattern' && toolName !== 'Glob') continue
         const value = input[key]
-        if (typeof value === 'string' && (isAbsolute(value) || hasParentSegment(value))) {
+        if (typeof value === 'string' && (isAbsolute(value) || hasParentSegment(value) || value.startsWith('~'))) {
           return deny(`${toolName}: ${key} "${value}" must be relative to the search path and stay inside it`)
         }
       }
