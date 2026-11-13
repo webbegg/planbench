@@ -11,11 +11,29 @@ export default defineNuxtConfig({
 
   css: ['~/assets/css/main.css'],
 
-  routeRules: {
-    '/': { prerender: true }
+  ui: {
+    experimental: {
+      componentDetection: true
+    }
+  },
+
+  runtimeConfig: {
+    // Override with NUXT_AI_FAST_MODEL / NUXT_AI_MODEL
+    ai: {
+      fastModel: 'claude-haiku-5-5',
+      model: 'claude-sonnet-5-5'
+    }
   },
 
   compatibilityDate: '2026-06-30',
+
+  vite: {
+    optimizeDeps: {
+      include: [
+        '@nuxt/ui > prosemirror-state'
+      ]
+    }
+  },
 
   eslint: {
     config: {
