@@ -1,5 +1,4 @@
 import { stat } from 'node:fs/promises'
-import { aiConfigProblem } from '../../../ai/config'
 import { runIntentBuild } from '../../../intent/build'
 import { JobConflictError, jobView, useIntentJobs } from '../../../intent/jobs'
 import { intentDir, IntentError } from '../../../intent/writer'
@@ -12,8 +11,9 @@ export default defineEventHandler(async (event) => {
   const repoPath = notebook.repoPath
   if (!repoPath) throw createError({ status: 400, message: 'Set a target repository in notebook settings' })
 
-  const problem = aiConfigProblem()
-  if (problem) throw createError({ status: 503, message: problem })
+  // `claude-code`: no ANTHROPIC_API_KEY needed, the Claude Code binary signs in with its own login
+  const { auth, reason } = aiAuth()
+  if (auth === 'none') throw createError({ status: 503, message: reason })
 
   try {
     intentDir(repoPath, notebook.slug)
@@ -27,10 +27,11 @@ export default defineEventHandler(async (event) => {
   const { query } = await import('@anthropic-ai/claude-agent-sdk')
   const model = useRuntimeConfig().ai.agentModel
   const githubToken = sourceContext().config.githubToken
+  const codePath = claudeCodePath()
 
   try {
     const job = useIntentJobs().startJob(id, async ({ signal, emit }) => {
-      const { files, result } = await runIntentBuild({ repoPath, notebook, sources, githubToken, model, query, onEvent: emit, signal })
+      const { files, result } = await runIntentBuild({ repoPath, notebook, sources, githubToken, claudeCodePath: codePath, model, query, onEvent: emit, signal })
       return { files, error: result.status === 'error' ? result.message : undefined }
     })
     return jobView(job)

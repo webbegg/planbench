@@ -1,3 +1,7 @@
+<script setup lang="ts">
+const aiStatus = useAiStatus()
+</script>
+
 <template>
   <UHeader
     :toggle="false"
@@ -19,6 +23,31 @@
 
     <template #right>
       <slot />
+
+      <UTooltip
+        v-if="aiStatus?.auth === 'claude-code'"
+        text="AI runs through your local Claude Code subscription; personal use only"
+      >
+        <UBadge
+          label="Claude Code login"
+          icon="i-lucide-terminal"
+          color="neutral"
+          variant="subtle"
+          size="sm"
+        />
+      </UTooltip>
+      <UTooltip
+        v-else-if="aiStatus?.auth === 'none'"
+        :text="aiStatus.reason"
+      >
+        <UBadge
+          label="AI off"
+          icon="i-lucide-circle-off"
+          color="warning"
+          variant="subtle"
+          size="sm"
+        />
+      </UTooltip>
 
       <USeparator
         orientation="vertical"

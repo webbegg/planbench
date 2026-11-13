@@ -1,8 +1,15 @@
 import { createError, defineEventHandler, readBody } from 'nuxt/server'
 import { streamText, createTextStreamResponse } from 'ai'
-import { fastModel } from '../utils/ai'
+import { aiAuth, fastModel } from '../utils/ai'
+
+const COMPLETIONS_NEED_KEY_MESSAGE = 'Inline completions need ANTHROPIC_API_KEY (they are not available with the Claude Code login).'
 
 export default defineEventHandler(async (event) => {
+  const { auth, reason } = aiAuth()
+  if (auth !== 'api-key') {
+    throw createError({ status: 503, message: auth === 'none' ? reason : COMPLETIONS_NEED_KEY_MESSAGE })
+  }
+
   const { prompt, mode, language } = await readBody<{ prompt?: string, mode?: string, language?: string }>(event)
   if (!prompt) {
     throw createError({ status: 400, message: 'Prompt is required' })

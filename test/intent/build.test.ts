@@ -79,7 +79,7 @@ function fakeQuery({ writeIntent = true, messages }: FakeOptions = {}) {
   return { query, calls }
 }
 
-async function run(fake: ReturnType<typeof fakeQuery>, over: { githubToken?: string, signal?: AbortSignal, onEvent?: (e: IntentEvent) => void } = {}) {
+async function run(fake: ReturnType<typeof fakeQuery>, over: { githubToken?: string, claudeCodePath?: string, signal?: AbortSignal, onEvent?: (e: IntentEvent) => void } = {}) {
   const events: IntentEvent[] = []
   const out = await runIntentBuild({
     repoPath: repo,
@@ -92,7 +92,8 @@ async function run(fake: ReturnType<typeof fakeQuery>, over: { githubToken?: str
       over.onEvent?.(e)
     },
     signal: over.signal ?? new AbortController().signal,
-    githubToken: over.githubToken
+    githubToken: over.githubToken,
+    claudeCodePath: over.claudeCodePath
   })
   return { ...out, events }
 }
@@ -140,6 +141,16 @@ describe('runIntentBuild', () => {
     expect(denied).toMatchObject({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny' } })
     const allowed = await hook({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: join(repo, 'README.md') }, tool_use_id: 'u2' } as never, 'u2', sig)
     expect(allowed).toEqual({})
+  })
+
+  it('uses an installed Claude Code binary only when claudeCodePath is set', async () => {
+    const bundled = fakeQuery()
+    await run(bundled)
+    expect(bundled.calls[0]!.options!).not.toHaveProperty('pathToClaudeCodeExecutable')
+
+    const installed = fakeQuery()
+    await run(installed, { claudeCodePath: '/home/me/.local/bin/claude' })
+    expect(installed.calls[0]!.options!.pathToClaudeCodeExecutable).toBe('/home/me/.local/bin/claude')
   })
 
   it('configures the GitHub MCP server only with a token', async () => {

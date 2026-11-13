@@ -19,6 +19,9 @@ export function useEditorCompletion(editorRef: Ref<{ editor: Editor | undefined 
   let target: { from: MappablePosition, to: MappablePosition } | undefined
   const mode = ref<CompletionMode>('continue')
   const language = ref<string>()
+  // Inline completions stream from /api/completion, which needs ANTHROPIC_API_KEY (off with the Claude Code login)
+  const aiStatus = useAiStatus()
+  const enabled = computed(() => aiStatus.value?.completions === true)
 
   function getCompletionStorage() {
     const storage = editorRef.value?.editor?.storage as Record<string, CompletionStorage> | undefined
@@ -162,7 +165,7 @@ export function useEditorCompletion(editorRef: Ref<{ editor: Editor | undefined 
   }
 
   function triggerContinue(editor: Editor) {
-    if (isLoading.value) return
+    if (!enabled.value || isLoading.value) return
 
     getCompletionStorage()?.clearSuggestion()
 
@@ -174,7 +177,7 @@ export function useEditorCompletion(editorRef: Ref<{ editor: Editor | undefined 
 
   function triggerTransform(editor: Editor, transformMode: TransformMode, lang?: string) {
     const { from, to, empty } = editor.state.selection
-    if (isLoading.value || empty) return
+    if (!enabled.value || isLoading.value || empty) return
 
     getCompletionStorage()?.clearSuggestion()
 
@@ -187,7 +190,7 @@ export function useEditorCompletion(editorRef: Ref<{ editor: Editor | undefined 
   // Configure Completion extension
   const extension = Completion.configure({
     onTrigger: (editor) => {
-      if (isLoading.value) return false
+      if (!enabled.value || isLoading.value) return false
       completeContinue(editor, editor.state.selection.from)
     },
     onAccept: () => {
@@ -201,26 +204,26 @@ export function useEditorCompletion(editorRef: Ref<{ editor: Editor | undefined 
 
   function createTransformHandler(transformMode: TransformMode) {
     return {
-      canExecute: (editor: Editor) => !editor.state.selection.empty && !isLoading.value,
+      canExecute: (editor: Editor) => enabled.value && !editor.state.selection.empty && !isLoading.value,
       execute: (editor: Editor, cmd?: { language?: string }) => {
         triggerTransform(editor, transformMode, cmd?.language)
         return editor.chain()
       },
       isActive: (_editor: Editor, cmd?: { language?: string }) => !!(isLoading.value && mode.value === transformMode && language.value === cmd?.language),
-      isDisabled: (editor: Editor) => editor.state.selection.empty || !!isLoading.value
+      isDisabled: (editor: Editor) => !enabled.value || editor.state.selection.empty || !!isLoading.value
     }
   }
 
   // Create handlers for toolbar
   const handlers = {
     aiContinue: {
-      canExecute: () => !isLoading.value,
+      canExecute: () => enabled.value && !isLoading.value,
       execute: (editor: Editor) => {
         triggerContinue(editor)
         return editor.chain()
       },
       isActive: () => !!(isLoading.value && mode.value === 'continue'),
-      isDisabled: () => !!isLoading.value
+      isDisabled: () => !enabled.value || !!isLoading.value
     },
     aiFix: createTransformHandler('fix'),
     aiExtend: createTransformHandler('extend'),
@@ -234,6 +237,7 @@ export function useEditorCompletion(editorRef: Ref<{ editor: Editor | undefined 
     extension,
     handlers,
     isLoading,
-    mode
+    mode,
+    enabled
   }
 }

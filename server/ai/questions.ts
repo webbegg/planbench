@@ -1,4 +1,4 @@
-import { generateText, Output } from 'ai'
+import { generateText, NoObjectGeneratedError, Output } from 'ai'
 import type { LanguageModel } from 'ai'
 import { z } from 'zod'
 import type { Source } from '../../shared/types/notebook'
@@ -15,6 +15,16 @@ export const openQuestionsSchema = z.object({
     sourceIds: z.array(z.string()).describe('Ids of the sources involved, e.g. "abc123" for src:abc123. Empty if none.')
   }))
 })
+
+export const INVALID_QUESTIONS_MESSAGE = 'The model did not return the open questions as valid JSON (tried twice).'
+
+/** The model's reply could not be parsed as `openQuestionsSchema`, even after one retry. */
+export class OpenQuestionsFormatError extends Error {
+  constructor(options?: ErrorOptions) {
+    super(INVALID_QUESTIONS_MESSAGE, options)
+    this.name = 'OpenQuestionsFormatError'
+  }
+}
 
 export type OpenQuestion = z.infer<typeof openQuestionsSchema>['questions'][number]
 
@@ -53,13 +63,28 @@ export async function findOpenQuestions(input: OpenQuestionsInput, options: Open
     INSTRUCTIONS
   ].join('\n\n')
 
-  const { output } = await generateText({
+  const generate = () => generateText({
     model: options.model,
     abortSignal: options.abortSignal,
     maxOutputTokens: 4000,
     output: Output.object({ schema: openQuestionsSchema, name: 'open_questions' }),
     prompt
   })
+
+  // Models without native structured output (the Claude Code login mode) can reply with prose: retry once.
+  let result: Awaited<ReturnType<typeof generate>>
+  try {
+    result = await generate()
+  } catch (error) {
+    if (!NoObjectGeneratedError.isInstance(error)) throw error
+    try {
+      result = await generate()
+    } catch (retryError) {
+      if (NoObjectGeneratedError.isInstance(retryError)) throw new OpenQuestionsFormatError({ cause: retryError })
+      throw retryError
+    }
+  }
+  const { output } = result
 
   const known = new Set(input.sources.map(source => source.id))
   return output.questions.slice(0, MAX_QUESTIONS).map(question => ({

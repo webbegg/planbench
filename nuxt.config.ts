@@ -26,6 +26,12 @@ export default defineNuxtConfig({
     },
     // Override with NUXT_AI_FAST_MODEL / NUXT_AI_MODEL / NUXT_AI_AGENT_MODEL
     ai: {
+      // NUXT_AI_AUTH: auto (API key if ANTHROPIC_API_KEY is set, else off) | api-key | claude-code | none.
+      // claude-code (opt-in, personal use only) runs AI through the local Claude Code login; refused when
+      // NUXT_ALLOWED_HOSTS is set. The app never reads Claude Code credentials.
+      auth: 'auto',
+      // NUXT_AI_CLAUDE_CODE_PATH: optional path to an installed `claude`; empty = the Agent SDK's bundled binary
+      claudeCodePath: '',
       fastModel: 'claude-haiku-5-5',
       model: 'claude-sonnet-5-5',
       // Claude Agent SDK model for "Build intent"

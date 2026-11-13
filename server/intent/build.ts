@@ -30,6 +30,8 @@ export interface RunIntentBuildInput {
   notebook: Notebook
   sources: Source[]
   githubToken?: string
+  /** Optional path to an installed `claude` binary (NUXT_AI_CLAUDE_CODE_PATH); the SDK's bundled one otherwise. */
+  claudeCodePath?: string
   model: string
   query: QueryFn
   onEvent: (event: IntentEvent) => void
@@ -80,7 +82,7 @@ export async function listIntentFiles(dir: string): Promise<string[]> {
 }
 
 export async function runIntentBuild(input: RunIntentBuildInput): Promise<{ files: string[], result: IntentBuildResult }> {
-  const { repoPath, notebook, sources, githubToken, model, query, onEvent, signal } = input
+  const { repoPath, notebook, sources, githubToken, claudeCodePath, model, query, onEvent, signal } = input
   const emit = (kind: IntentEventKind, text: string) => onEvent({ at: new Date().toISOString(), kind, text })
   const display = (path: unknown) => {
     if (typeof path !== 'string') return ''
@@ -124,7 +126,8 @@ export async function runIntentBuild(input: RunIntentBuildInput): Promise<{ file
     // Ignore .mcp.json / user MCP servers: only the servers configured above
     strictMcpConfig: true,
     abortController,
-    maxTurns: MAX_TURNS
+    maxTurns: MAX_TURNS,
+    ...(claudeCodePath ? { pathToClaudeCodeExecutable: claudeCodePath } : {})
   }
 
   let result: IntentBuildResult | undefined

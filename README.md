@@ -8,7 +8,7 @@ Built on the [Nuxt UI editor template](https://github.com/nuxt-ui-templates/edit
 
 ```bash
 pnpm install
-cp .env.example .env   # set ANTHROPIC_API_KEY
+cp .env.example .env   # set ANTHROPIC_API_KEY (or see "AI auth" below)
 pnpm dev               # http://localhost:3000
 ```
 
@@ -24,6 +24,25 @@ Plain URLs and PDFs need no configuration.
 
 Models can be overridden with `NUXT_AI_FAST_MODEL` (completions, summaries), `NUXT_AI_MODEL` (clarifying questions) and `NUXT_AI_AGENT_MODEL` (the "Build intent" agent, default `claude-opus-5-5`).
 
+## AI auth
+
+`NUXT_AI_AUTH` picks how the server authenticates its AI calls. `GET /api/ai/status` returns the active mode (`{ auth, completions, reason? }`), and the header shows a badge when it is not `api-key`.
+
+| `NUXT_AI_AUTH` | Auth | Inline completions | Summaries, questions, Build intent |
+|---|---|---|---|
+| `auto` (default) | `ANTHROPIC_API_KEY` if set, otherwise AI is off | with the key | with the key |
+| `api-key` | `ANTHROPIC_API_KEY` (off without it) | yes | yes |
+| `claude-code` | your local Claude Code login | no (503) | yes |
+| `none` | AI is off: AI routes answer 503 | no | no |
+
+`claude-code` is opt-in: `auto` never falls back to it. It runs each request through the unmodified Claude Code binary bundled with the Agent SDK, which signs in with its own login (run `claude` once and log in). Set `NUXT_AI_CLAUDE_CODE_PATH` to the path of an installed `claude` (for example the output of `command -v claude`) to use that binary instead. Summaries and questions run as one tool-less turn in an empty temporary directory, with no settings, MCP servers or saved session.
+
+Policy for `claude-code`:
+
+- **Personal use only.** A Claude subscription covers your own use; do not use this mode to serve other people.
+- **The app never touches your credentials.** It does not read, copy, store, log or forward any Claude login or token; only the Claude Code binary does.
+- **Not available when hosted or shared.** If `NUXT_ALLOWED_HOSTS` is set (the app is reachable beyond loopback), `claude-code` is refused and AI is off, with a message saying why. Use an API key there.
+
 ## Build intent
 
 Set a **Target repository** (absolute path) in the notebook settings, then click **Build intent** in the header.
@@ -32,7 +51,7 @@ Set a **Target repository** (absolute path) in the notebook settings, then click
 2. A [Claude Agent SDK](https://docs.claude.com/en/api/agent-sdk/overview) agent runs with `cwd` = the repo. It reads the repo's `CLAUDE.md` / `AGENTS.md`, explores the code and writes `INTENT.md`, `spec.md`, `decisions.md`, `open-questions.md`, `context/codebase.md` and optionally `plan.md`.
 3. The slideover shows live progress (polled every 1.5 s) and lets you cancel the run and preview the generated files. A run that ends without `INTENT.md` is marked as failed.
 
-The agent needs `ANTHROPIC_API_KEY`; without it the endpoint answers 503. Build history is in memory and is lost when the server restarts. Only one build per notebook runs at a time.
+The agent needs `ANTHROPIC_API_KEY` or `NUXT_AI_AUTH=claude-code` (see [AI auth](#ai-auth)); when AI is off the endpoint answers 503. Build history is in memory and is lost when the server restarts. Only one build per notebook runs at a time.
 
 ### Agent tool policy
 
