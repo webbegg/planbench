@@ -37,8 +37,10 @@ describe('read-only tools', () => {
     expect(await decide('Read', { file_path: 'src/a.ts' })).toBe('allow')
     expect(await decide('Glob', { pattern: '**/*.ts' })).toBe('allow')
     expect(await decide('Glob', { pattern: '**/*.ts', path: join(repo, 'src') })).toBe('allow')
-    expect(await decide('Grep', { pattern: 'export' })).toBe('allow')
-    expect(await decide('Grep', { pattern: 'export', path: 'src' })).toBe('allow')
+    expect(await decide('Grep', { pattern: 'export', glob: '*.ts' })).toBe('allow')
+    expect(await decide('Grep', { pattern: 'export', path: 'src', glob: '**/*.{ts,vue}' })).toBe('allow')
+    expect(await decide('Grep', { pattern: 'export', type: 'ts' })).toBe('allow')
+    expect(await decide('Grep', { pattern: 'export', path: 'src/a.ts', output_mode: 'content' })).toBe('allow')
     expect(await decide('LS', { path: repo })).toBe('allow')
     expect(await decide('NotebookRead', { notebook_path: 'src/x.ipynb' })).toBe('allow')
     expect(await decide('TodoWrite', { todos: [] })).toBe('allow')
@@ -75,6 +77,39 @@ describe('read-only tools', () => {
   it('denies a missing or non-string path', async () => {
     expect(await decide('Read', {})).toBe('deny')
     expect(await decide('Read', { file_path: 42 })).toBe('deny')
+  })
+})
+
+describe('path spellings the CLI normalizes (verify B1)', () => {
+  it('denies ~ and whitespace-padded search paths', async () => {
+    for (const path of ['~', '~/.ssh', '~root', ` ${outside}`, `${outside} `, ' /etc', ' src'])
+      for (const tool of ['Grep', 'Glob'])
+        expect(await decide(tool, { pattern: 'x', glob: '*.ts', path }), `${tool} ${JSON.stringify(path)}`).toBe('deny')
+  })
+
+  it('denies ~ and whitespace-padded Read and Write paths', async () => {
+    expect(await decide('Read', { file_path: '~/.ssh/id_rsa' })).toBe('deny')
+    expect(await decide('Read', { file_path: ' /etc/passwd' })).toBe('deny')
+    expect(await decide('Write', { file_path: ` ${join(dir, 'INTENT.md')}` })).toBe('deny')
+    expect(await decide('Write', { file_path: '~/INTENT.md' })).toBe('deny')
+  })
+})
+
+describe('env files via search (verify B2)', () => {
+  it('denies Grep globs that could match env files, keeps extension globs', async () => {
+    for (const glob of ['.env', '.env*', '**/.env.local', '{.env,x}', '*', '**', '**/*', '.*', '*env*', '*.env'])
+      expect(await decide('Grep', { pattern: 'x', glob }), glob).toBe('deny')
+    expect(await decide('Grep', { pattern: 'x', glob: '*.md' })).toBe('allow')
+  })
+
+  it('denies unscoped directory searches (no glob/type) in every output mode', async () => {
+    for (const output_mode of [undefined, 'content', 'files_with_matches', 'count'])
+      expect(await decide('Grep', { pattern: 'x', output_mode }), String(output_mode)).toBe('deny')
+    expect(await decide('Grep', { pattern: 'x', path: 'src' })).toBe('deny')
+  })
+
+  it('denies env-like rg types', async () => {
+    expect(await decide('Grep', { pattern: 'x', type: 'env' })).toBe('deny')
   })
 })
 

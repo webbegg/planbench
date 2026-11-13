@@ -1,4 +1,4 @@
-import { lstatSync, readlinkSync, realpathSync } from 'node:fs'
+import { lstatSync, readlinkSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk'
 
@@ -86,12 +86,31 @@ function hasParentSegment(pattern: string): boolean {
   return pattern.split(/[\\/]/).includes('..')
 }
 
+/**
+ * The CLI trims path inputs and expands `~` before using them, but the policy sees the raw value.
+ * Reject those spellings instead of guessing how they will be normalized.
+ */
+function ambiguousPath(value: string): boolean {
+  return value !== value.trim() || value.startsWith('~')
+}
+
+/**
+ * Grep globs must select files by extension (`*.ts`, `**\/*.{ts,vue}`, `src/**\/*.md`), which can never
+ * match `.env` / `.env.local`. Anything broader (`*`, `.*`, `{.env,x}`) could search secret contents.
+ */
+const SAFE_GREP_GLOB_RE = /^(?:[\w.-]+\/|\*\*\/)*\*\.(?:[A-Za-z0-9]+|\{[A-Za-z0-9]+(?:,[A-Za-z0-9]+)*\})$/
+
+function isSafeGrepGlob(glob: string): boolean {
+  return SAFE_GREP_GLOB_RE.test(glob) && !/env/i.test(glob)
+}
+
 export function createToolPolicy({ repoPath, intentDir }: ToolPolicyOptions): ToolPolicy {
   const resolveFrom = (value: string) => realTarget(resolve(repoPath, value))
 
   function checkReadPath(tool: string, key: string, value: unknown): PermissionResult | undefined {
     if (value === undefined && !REQUIRED_PATH.has(tool)) return undefined
     if (typeof value !== 'string' || !value) return deny(`${tool}: "${key}" must be a path inside the repository`)
+    if (ambiguousPath(value)) return deny(`${tool}: use a plain absolute or repo-relative path (no ~ or surrounding spaces)`)
     const target = resolveFrom(value)
     if (!isInside(realTarget(repoPath), target)) return deny(`${tool}: ${value} is outside the repository`)
     const name = basename(target)
@@ -101,6 +120,7 @@ export function createToolPolicy({ repoPath, intentDir }: ToolPolicyOptions): To
 
   function checkWritePath(tool: string, value: unknown): PermissionResult | undefined {
     if (typeof value !== 'string' || !value) return deny(`${tool}: "file_path" must be a path inside the intent folder`)
+    if (ambiguousPath(value)) return deny(`${tool}: use a plain absolute or repo-relative path (no ~ or surrounding spaces)`)
     const target = resolveFrom(value)
     const root = realTarget(intentDir)
     if (!isInside(root, target, false)) {
@@ -112,6 +132,27 @@ export function createToolPolicy({ repoPath, intentDir }: ToolPolicyOptions): To
       }
     }
     return undefined
+  }
+
+  /** Directory-wide Grep must be narrowed by `type` or an extension glob so it can't read `.env` contents. */
+  function checkGrepScope(input: Record<string, unknown>): PermissionResult | undefined {
+    const { glob, type, path } = input
+    if (typeof type === 'string' && type && !/env/i.test(type)) return undefined
+    if (typeof type === 'string' && /env/i.test(type)) return deny('Grep: env-like file types are not allowed')
+    if (typeof glob === 'string' && glob) {
+      return isSafeGrepGlob(glob)
+        ? undefined
+        : deny(`Grep: glob "${glob}" is too broad; select files by extension, e.g. "*.ts" or "**/*.{ts,vue}"`)
+    }
+    // A single, already-checked regular file needs no narrowing
+    if (typeof path === 'string' && path) {
+      try {
+        if (statSync(resolveFrom(path)).isFile()) return undefined
+      } catch {
+        // fall through to deny
+      }
+    }
+    return deny('Grep: narrow directory searches with "type" (e.g. "ts") or an extension "glob" (e.g. "*.ts")')
   }
 
   function decide(toolName: string, input: Record<string, unknown>): PermissionResult {
@@ -126,6 +167,10 @@ export function createToolPolicy({ repoPath, intentDir }: ToolPolicyOptions): To
         if (typeof value === 'string' && (isAbsolute(value) || hasParentSegment(value))) {
           return deny(`${toolName}: ${key} "${value}" must be relative to the search path and stay inside it`)
         }
+      }
+      if (toolName === 'Grep') {
+        const problem = checkGrepScope(input)
+        if (problem) return problem
       }
       return { behavior: 'allow', updatedInput: input }
     }

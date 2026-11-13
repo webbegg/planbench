@@ -56,6 +56,7 @@ export function buildIntentPrompt({ notebook, sources, intentRelDir, githubMcp =
     'Use Read, Glob and Grep to find the modules, entry points, data models, tests and conventions this feature touches.',
     'Ground every statement about the code in real paths you have opened; never invent files or APIs.',
     'If the repository has CLAUDE.md or AGENTS.md (root or nested), Read them early and respect their conventions.',
+    'Use plain repo-relative or absolute paths (no ~). Grep over a directory must be narrowed with `type` (e.g. "ts") or an extension glob (e.g. "**/*.{ts,vue}"); broader searches are denied.',
     '',
     '## 3. Write the pack',
     `- \`${dir}/INTENT.md\`: the entry point other agents read first. Keep it short (about one page): problem, goal, non-goals, success criteria, and links to the other files.`,
