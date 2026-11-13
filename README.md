@@ -12,6 +12,16 @@ cp .env.example .env   # set ANTHROPIC_API_KEY
 pnpm dev               # http://localhost:3000
 ```
 
+Source adapters read these optional variables from `.env`:
+
+| Variable | Used for |
+|---|---|
+| `NUXT_GITHUB_TOKEN` (or `GITHUB_TOKEN`) | GitHub repo, issue and PR sources. Needed for private repos and higher rate limits. |
+| `NUXT_JIRA_SITE` | Your Jira Cloud site, e.g. `acme.atlassian.net`. When set, credentials are only sent to this host. |
+| `NUXT_JIRA_EMAIL`, `NUXT_JIRA_API_TOKEN` | Jira issue sources ([create an API token](https://id.atlassian.com/manage-profile/security/api-tokens)). |
+
+Plain URLs and PDFs need no configuration.
+
 ## Security model (local-first)
 
 artifactos is a single-user app that runs on your machine. It reads your tokens and writes files into the repos you point it at.

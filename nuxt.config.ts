@@ -24,6 +24,16 @@ export default defineNuxtConfig({
     ai: {
       fastModel: 'claude-haiku-5-5',
       model: 'claude-sonnet-5-5'
+    },
+    // Source adapters. NUXT_GITHUB_TOKEN (falls back to GITHUB_TOKEN at runtime)
+    github: {
+      token: ''
+    },
+    // NUXT_JIRA_SITE / NUXT_JIRA_EMAIL / NUXT_JIRA_API_TOKEN
+    jira: {
+      site: '',
+      email: '',
+      apiToken: ''
     }
   },
 
