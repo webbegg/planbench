@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Notebook, Source } from '../../shared/types/notebook'
+import type { StageState } from '../../shared/types/stages'
 import {
   intentDir,
   IntentError,
@@ -145,6 +146,22 @@ describe('renderNotebookFile', () => {
   it('renders the title and raw notes, with a placeholder when empty', () => {
     expect(renderNotebookFile(notebook())).toBe(`# Checkout Apple Pay\n\nWe need Apple Pay. See [src:${ID_A}].\n`)
     expect(renderNotebookFile(notebook({ docMarkdown: '  ' }))).toMatch(/^# Checkout Apple Pay\n\n_.+_\n$/)
+  })
+
+  it('appends written planning stages with their status and fingerprint, skipping empty ones', () => {
+    const fp = 'a'.repeat(64)
+    const record = (key: StageState['key'], docMarkdown: string) => ({ key, docMarkdown, fingerprint: fp, updatedAt: '2026-11-25T00:00:00.000Z' })
+    const stages: StageState[] = [
+      { key: 'research', status: 'approved', locked: false, record: record('research', '# Research\n\nFacts\n\n```md\n# kept\n```') },
+      { key: 'spec', status: 'draft', locked: false, record: record('spec', 'REQ-001') },
+      { key: 'design', status: 'empty', locked: false },
+      { key: 'plan', status: 'empty', locked: true, blockedBy: 'design' }
+    ]
+    const out = renderNotebookFile(notebook(), stages)
+    expect(out.startsWith(`# Checkout Apple Pay\n\n## Brief\n\nWe need Apple Pay. See [src:${ID_A}].\n`)).toBe(true)
+    expect(out).toContain(`## Stage: Research\n\nStatus: approved · fingerprint ${fp.slice(0, 12)}\n\n### Research\n\nFacts\n\n\`\`\`md\n# kept\n\`\`\`\n`)
+    expect(out).toContain('## Stage: Specification\n\nStatus: draft (not approved)')
+    expect(out).not.toContain('Technical design')
   })
 })
 

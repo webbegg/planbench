@@ -46,7 +46,7 @@ export function buildIntentPrompt({ notebook, sources, intentRelDir, githubMcp =
     `Build the INTENT pack for the notebook "${oneLine(notebook.title)}" in \`${dir}/\`.`,
     '',
     '## 1. Read the context',
-    `1. Read \`${dir}/context/notebook.md\` (the user's own notes: the primary statement of intent).`,
+    `1. Read \`${dir}/context/notebook.md\` (the user's own notes: the primary statement of intent). If it has \`## Stage:\` sections, stages marked \`approved\` are human-approved decisions: carry them over faithfully, keep their INV/REQ/AC ids, and never contradict them. Treat other stages as drafts.`,
     `2. Read \`${dir}/context/sources.md\` (the index of collected resources and the citation convention).`,
     `3. Open \`${dir}/context/sources/<id>.md\` just in time, when a requirement or decision depends on it. Do not read them all up front.`,
     '',

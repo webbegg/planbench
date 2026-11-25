@@ -5,7 +5,8 @@ const body = z.object({
   repoPath: z.string().optional(),
   progressDoc: z.string().max(4096).optional(),
   doc: z.record(z.string(), z.unknown()).optional(),
-  docMarkdown: z.string().max(2_000_000).optional()
+  docMarkdown: z.string().max(2_000_000).optional(),
+  risk: z.enum(['low', 'normal', 'high']).optional()
 })
 
 export default defineEventHandler(async (event) => {

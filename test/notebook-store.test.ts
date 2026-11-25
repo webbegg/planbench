@@ -111,6 +111,77 @@ describe('progressDoc', () => {
   })
 })
 
+describe('stages', () => {
+  const md = (text: string) => ({ doc: { type: 'doc', content: [] }, docMarkdown: text })
+
+  it('defaults to normal risk and validates the risk level', async () => {
+    const nb = await store.create({ title: 'Risk' })
+    expect((await store.stages(nb.id)).risk).toBe('normal')
+    expect((await store.update(nb.id, { risk: 'low' })).risk).toBe('low')
+    await expect(store.update(nb.id, { risk: 'huge' as never })).rejects.toBeInstanceOf(NotebookError)
+  })
+
+  it('saves a stage with a content fingerprint that ignores line endings and outer whitespace', async () => {
+    const nb = await store.create({ title: 'Fp' })
+    const a = await store.saveStage(nb.id, 'research', md('# Facts\r\n\nA'))
+    const b = await store.saveStage(nb.id, 'research', md('\n# Facts\n\nA\n'))
+    expect(a.fingerprint).toMatch(/^[0-9a-f]{64}$/)
+    expect(b.fingerprint).toBe(a.fingerprint)
+    expect((await store.saveStage(nb.id, 'research', md('# Facts\n\nB'))).fingerprint).not.toBe(a.fingerprint)
+  })
+
+  it('approves an exact version, unlocks the next stage and invalidates it when upstream changes', async () => {
+    const nb = await store.create({ title: 'Flow' })
+    const research = await store.saveStage(nb.id, 'research', md('facts'))
+    await expect(store.saveStage(nb.id, 'spec', md('REQ-001'))).rejects.toMatchObject({ status: 409 })
+
+    await store.approveStage(nb.id, 'research', research.fingerprint)
+    const spec = await store.saveStage(nb.id, 'spec', md('REQ-001'))
+    const approvedSpec = await store.approveStage(nb.id, 'spec', spec.fingerprint)
+    expect(approvedSpec.approval).toMatchObject({ fingerprint: spec.fingerprint, upstream: { research: research.fingerprint } })
+
+    await store.saveStage(nb.id, 'research', md('new facts'))
+    const states = Object.fromEntries((await store.stages(nb.id)).states.map(s => [s.key, s]))
+    expect(states.research!.status).toBe('changed')
+    expect(states.spec).toMatchObject({ status: 'stale', locked: true, blockedBy: 'research' })
+  })
+
+  it('refuses to approve a version the user did not see, an empty stage, or a stage outside the pipeline', async () => {
+    const nb = await store.create({ title: 'Guards' })
+    await store.saveStage(nb.id, 'research', md('facts'))
+    await expect(store.approveStage(nb.id, 'research', 'f'.repeat(64))).rejects.toMatchObject({ status: 409 })
+    await expect(store.approveStage(nb.id, 'design', 'x')).rejects.toMatchObject({ status: 409 })
+
+    const empty = await store.saveStage(nb.id, 'research', md('   '))
+    await expect(store.approveStage(nb.id, 'research', empty.fingerprint)).rejects.toMatchObject({ status: 400 })
+    await expect(store.saveStage(nb.id, 'quick', md('x'))).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('revokes an approval and relocks downstream stages', async () => {
+    const nb = await store.create({ title: 'Revoke' })
+    const r = await store.saveStage(nb.id, 'research', md('facts'))
+    await store.approveStage(nb.id, 'research', r.fingerprint)
+    await store.revokeStage(nb.id, 'research')
+    const states = (await store.stages(nb.id)).states
+    expect(states[0]).toMatchObject({ status: 'draft' })
+    expect(states[1]).toMatchObject({ locked: true })
+  })
+
+  it('keeps stage documents when risk changes and removes them with the notebook', async () => {
+    const nb = await store.create({ title: 'Keep' })
+    await store.saveStage(nb.id, 'research', md('facts'))
+    await store.update(nb.id, { risk: 'low' })
+    expect((await store.stages(nb.id)).states.map(s => s.key)).toEqual(['quick'])
+    await store.update(nb.id, { risk: 'high' })
+    expect((await store.stages(nb.id)).states[0]!.record?.docMarkdown).toBe('facts')
+
+    await store.remove(nb.id)
+    await expect(store.stages(nb.id)).rejects.toMatchObject({ status: 404 })
+    const fresh = await store.create({ title: 'Keep' })
+    expect((await store.stages(fresh.id)).states[0]!.status).toBe('empty')
+  })
+})
+
 describe('sources', () => {
   it('stores sources per notebook and removes them with the notebook', async () => {
     const nb = await store.create({ title: 'With sources' })

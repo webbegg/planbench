@@ -3,6 +3,10 @@ import type { EditorCustomHandlers, EditorSuggestionMenuItem, TabsItem } from '@
 import type { Editor, JSONContent } from '@tiptap/core'
 import { useDebounceFn } from '@vueuse/core'
 import type { Source } from '#shared/types/notebook'
+import type { RiskLevel, StageKey } from '#shared/types/stages'
+import { RISK_LEVELS } from '#shared/utils/stages'
+import { STAGE_TEMPLATES } from '#shared/utils/stage-templates'
+import type { StageTab } from '~/components/StageRail.vue'
 import { ResourceNodeExtension } from '~/components/editor/ResourceNodeExtension'
 import { openQuestionsContent, resourceAttrsFor } from '~/composables/useResourceNode'
 import { SOURCES_KEY, useSources } from '~/composables/useSources'
@@ -19,24 +23,95 @@ if (error.value) {
   throw createError({ status: error.value.statusCode ?? 404, message: 'Notebook not found' })
 }
 
-onMounted(() => sources.list())
+const stages = useStages(id)
+
+onMounted(() => {
+  sources.list()
+  stages.load().catch(e => toast.add({ title: 'Could not load stages', description: errorMessage(e), color: 'error' }))
+})
 
 const notebookEditor = useTemplateRef('notebookEditor')
 const getEditor = () => notebookEditor.value?.editor
 
-// Autosave the JSON document together with its markdown export (read by the INTENT writer)
-const saveDoc = useDebounceFn((value: JSONContent) => {
-  return save({ doc: value, docMarkdown: getEditor()?.getMarkdown() })
+const active = ref<StageTab>('brief')
+const activeState = computed(() => active.value === 'brief' ? undefined : stages.byKey.value.get(active.value))
+// The editor is shown for the Brief and for any stage that has been started
+const showEditor = computed(() => active.value === 'brief' || !!activeState.value?.record)
+const editorKey = computed(() => `${active.value}:${activeState.value?.locked ? 'ro' : 'rw'}`)
+
+// After a risk change the active stage may no longer be part of the pipeline
+watch(stages.states, (list) => {
+  if (active.value !== 'brief' && !list.some(s => s.key === active.value)) active.value = 'brief'
+})
+
+// Autosave the Brief (JSON + markdown export, read by the INTENT writer and the questions endpoint)
+// The markdown is captured now: by the time the debounce fires, the editor may show another stage
+const saveDoc = useDebounceFn((value: JSONContent, docMarkdown: string | undefined) => {
+  return save({ doc: value, docMarkdown })
 }, 800)
 
+// Stage autosave: one pending write at a time, flushed before switching stages, approving or building
+let pendingStage: { key: StageKey, doc: JSONContent, markdown: string } | undefined
+let stageTimer: ReturnType<typeof setTimeout> | undefined
+const stageDirty = ref(false)
+
+async function flushStage() {
+  clearTimeout(stageTimer)
+  const pending = pendingStage
+  pendingStage = undefined
+  if (!pending) return true
+  const ok = await stages.save(pending.key, pending.doc, pending.markdown)
+  stageDirty.value = !!pendingStage
+  return ok
+}
+
+function queueStageSave(key: StageKey, value: JSONContent) {
+  pendingStage = { key, doc: value, markdown: getEditor()?.getMarkdown() ?? '' }
+  stageDirty.value = true
+  clearTimeout(stageTimer)
+  stageTimer = setTimeout(flushStage, 800)
+}
+
 const doc = computed({
-  get: () => notebook.value?.doc,
+  get: () => active.value === 'brief' ? notebook.value?.doc : activeState.value?.record?.doc,
   set: (value: JSONContent | undefined) => {
-    if (!notebook.value || !value) return
-    notebook.value.doc = value
-    saveDoc(value)
+    if (!value) return
+    if (active.value === 'brief') {
+      if (!notebook.value) return
+      notebook.value.doc = value
+      saveDoc(value, getEditor()?.getMarkdown())
+    } else if (activeState.value && !activeState.value.locked) {
+      stages.setLocalDoc(active.value, value)
+      queueStageSave(active.value, value)
+    }
   }
 })
+
+async function selectStage(tab: StageTab) {
+  if (tab === active.value) return
+  await flushStage()
+  active.value = tab
+}
+
+// A stage saved without a TipTap doc (just started from a template) is loaded from its markdown
+watch([() => notebookEditor.value?.editor, editorKey], ([editor]) => {
+  const record = activeState.value?.record
+  if (!editor || !record || record.doc || !record.docMarkdown.trim()) return
+  editor.commands.setContent(record.docMarkdown, { contentType: 'markdown' })
+})
+
+async function startStage(mode: 'template' | 'blank') {
+  if (active.value === 'brief') return
+  await stages.save(active.value, undefined, mode === 'template' ? STAGE_TEMPLATES[active.value] : '')
+}
+
+async function approveStage() {
+  if (active.value === 'brief') return
+  const key = active.value
+  if (!(await flushStage())) return
+  const fingerprint = stages.byKey.value.get(key)?.record?.fingerprint
+  if (fingerprint) await stages.approve(key, fingerprint)
+}
 
 function insertResource(source: Source, editor: Editor | undefined = getEditor()) {
   editor?.chain().focus().insertContent({ type: 'resource', attrs: resourceAttrsFor(source) }).run()
@@ -97,9 +172,11 @@ function setProgressDoc(value: string | undefined) {
 
 const buildOpen = ref(false)
 
-// Flush the pending autosave so the build reads the latest notes
+// Flush pending autosaves so the build reads the latest notes and stages
 async function flushSave() {
   if (!notebook.value) return
+  if (!(await flushStage())) throw new Error('Could not save the stage before building')
+  if (active.value !== 'brief') return
   await save({ doc: notebook.value.doc, docMarkdown: getEditor()?.getMarkdown() })
   if (saveState.value === 'error') throw new Error('Could not save the notebook before building')
 }
@@ -112,12 +189,20 @@ async function saveSettings() {
   if (saveState.value === 'saved') settingsOpen.value = false
 }
 
+const riskItems = RISK_LEVELS.map(value => ({ value, label: { low: 'Low: one quick plan', normal: 'Normal: full pipeline', high: 'High: full pipeline' }[value] }))
+
+async function setRisk(value: RiskLevel) {
+  await flushStage()
+  await stages.setRisk(value)
+}
+
+const currentSaveState = computed(() => active.value === 'brief' ? saveState.value : stages.saveState.value)
 const saveLabel = computed(() => ({
   idle: '',
   saving: 'Saving…',
   saved: 'Saved',
   error: 'Not saved'
-})[saveState.value])
+})[currentSaveState.value])
 
 useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
 </script>
@@ -135,7 +220,7 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
 
       <span
         class="text-xs"
-        :class="saveState === 'error' ? 'text-error' : 'text-muted'"
+        :class="currentSaveState === 'error' ? 'text-error' : 'text-muted'"
       >{{ saveLabel }}</span>
 
       <UButton
@@ -173,11 +258,41 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
       </UTooltip>
     </AppHeader>
 
-    <div class="flex">
+    <div class="flex flex-col lg:flex-row">
+      <aside
+        class="
+          border-b border-default p-2
+          lg:sticky lg:top-(--ui-header-height) lg:h-[calc(100vh-var(--ui-header-height))]
+          lg:w-64 lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:p-3
+        "
+      >
+        <StageRail
+          :active="active"
+          :states="stages.states.value"
+          :risk="stages.risk.value"
+          :busy="stages.busy.value"
+          @update:active="selectStage"
+          @update:risk="setRisk"
+        />
+      </aside>
+
       <div class="min-w-0 flex-1">
+        <StageBar
+          v-if="activeState"
+          :state="activeState"
+          :busy="stages.busy.value"
+          :dirty="stageDirty"
+          @approve="approveStage"
+          @revoke="stages.revoke(activeState.key)"
+          @goto="selectStage"
+          @start="startStage"
+        />
         <NotebookEditor
+          v-if="showEditor"
+          :key="editorKey"
           ref="notebookEditor"
           v-model="doc"
+          :editable="!activeState?.locked"
           :extra-extensions="extensions"
           :extra-handlers="editorHandlers"
           :extra-suggestions="editorSuggestions"
@@ -271,6 +386,18 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
               v-model="settings.repoPath"
               placeholder="/home/me/projects/shop"
               class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="Planning depth"
+            help="Low risk compresses the stages into one quick plan. Stage documents are kept when you switch."
+          >
+            <USelect
+              :model-value="stages.risk.value"
+              :items="riskItems"
+              :disabled="stages.busy.value"
+              class="w-full"
+              @update:model-value="setRisk"
             />
           </UFormField>
           <UButton
