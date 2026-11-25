@@ -21,7 +21,7 @@ export default defineEventHandler(async (event) => {
     const job = useTriageJobs().startJob(id, async ({ signal, emit }) => {
       const result = await runTriage({ repoPath: input.repoPath, input, model, query, claudeCodePath: codePath, onEvent: emit, signal })
       if (signal.aborted) return { files: [] }
-      const record = await store.saveTriage(id, result)
+      const record = await store.saveTriage(id, result, input.inputFingerprint)
       const files = [...new Set(record.gaps.map(g => g.issue).filter((f): f is string => !!f))]
       emit({ at: new Date().toISOString(), kind: 'status', text: `Wrote map.md and ${files.length} ticket${files.length === 1 ? '' : 's'}` })
       return { files }

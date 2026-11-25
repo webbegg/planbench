@@ -31,6 +31,8 @@ const READ_ONLY_MCP_RE = /^(?:get|list|search)_/
 /** `.env`, `.env.local`, ... (but not the committed `.env.example` / `.env.sample`). */
 const ENV_FILE_RE = /^\.env(?:\..+)?$/
 const ENV_TEMPLATE_RE = /^\.env\.(?:example|sample|template|dist)$/
+/** Other files that commonly hold secrets: direnv, `*.env`, Wrangler, package-registry and netrc tokens, keys. */
+const SECRET_FILE_RE = /^(?:\.envrc|.+\.env|\.dev\.vars(?:\..+)?|\.npmrc|\.yarnrc\.yml|\.netrc|\.pypirc|.+\.(?:pem|key|p12|pfx)|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?)$/i
 
 function deny(message: string): PermissionResult {
   return { behavior: 'deny', message }
@@ -97,14 +99,16 @@ function ambiguousPath(value: string): boolean {
 const GREP_GLOB_RE = /^(?:[\w.-]+\/|\*\*\/)*\*\.(?:([A-Za-z0-9]+)|\{([A-Za-z0-9]+(?:,[A-Za-z0-9]+)*)\})$/
 const SEARCHABLE_EXTENSIONS = new Set([
   'ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'vue', 'svelte', 'astro',
-  'md', 'mdx', 'txt', 'json', 'jsonc', 'yaml', 'yml', 'toml', 'xml', 'graphql', 'gql', 'prisma', 'sql', 'proto',
+  // No yaml/yml: rg searches hidden files, so a directory-wide YAML search would print `.yarnrc.yml`
+  // tokens (single YAML files can still be read or grepped by path)
+  'md', 'mdx', 'txt', 'json', 'jsonc', 'toml', 'xml', 'graphql', 'gql', 'prisma', 'sql', 'proto',
   'css', 'scss', 'sass', 'less', 'html',
   'py', 'go', 'rs', 'java', 'kt', 'kts', 'scala', 'rb', 'php', 'cs', 'fs', 'swift', 'm', 'mm', 'c', 'h', 'cc', 'cpp', 'hpp',
   'dart', 'ex', 'exs', 'erl', 'clj', 'lua', 'r', 'zig', 'tf', 'hcl', 'gradle'
 ])
 /** ripgrep `--type` names whose globs are plain source/doc extensions (never `.env*`). */
 const SEARCHABLE_RG_TYPES = new Set([
-  'ts', 'js', 'vue', 'svelte', 'md', 'markdown', 'json', 'yaml', 'toml', 'xml', 'graphql', 'protobuf', 'sql',
+  'ts', 'js', 'vue', 'svelte', 'md', 'markdown', 'json', 'toml', 'xml', 'graphql', 'protobuf', 'sql',
   'css', 'sass', 'less', 'html', 'py', 'go', 'rust', 'java', 'kotlin', 'scala', 'ruby', 'php', 'csharp', 'fsharp',
   'swift', 'objc', 'c', 'cpp', 'dart', 'elixir', 'erlang', 'clojure', 'lua', 'r', 'zig', 'terraform', 'gradle'
 ])
@@ -125,8 +129,12 @@ export function createToolPolicy({ repoPath }: ToolPolicyOptions): ToolPolicy {
     if (ambiguousPath(value)) return deny(`${tool}: use a plain absolute or repo-relative path (no ~ or surrounding spaces)`)
     const target = resolveFrom(value)
     if (!isInside(realTarget(repoPath), target)) return deny(`${tool}: ${value} is outside the repository`)
-    const name = basename(target)
+    // Lowercased: on case-insensitive filesystems `.ENV` and `.GIT/config` are the same files
+    const name = basename(target).toLowerCase()
     if (ENV_FILE_RE.test(name) && !ENV_TEMPLATE_RE.test(name)) return deny(`${tool}: reading env files (${value}) is not allowed`)
+    if (SECRET_FILE_RE.test(name)) return deny(`${tool}: ${value} may hold secrets and is not readable`)
+    // .git/config can hold a token in a remote URL; nothing under .git is needed to read the code
+    if (relative(realTarget(repoPath), target).toLowerCase().split(sep).includes('.git')) return deny(`${tool}: ${value} is inside .git and is not readable`)
     return undefined
   }
 

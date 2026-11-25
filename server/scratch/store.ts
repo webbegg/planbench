@@ -13,6 +13,7 @@ import {
   docTitle,
   featureDir,
   isFeatureSlug,
+  keepCommentLines,
   setSection,
   parseScratchDoc,
   parseSourceFile,
@@ -300,7 +301,7 @@ export async function writeTriage(
   slug: string,
   result: TriageResult,
   sourceIds: string[],
-  { id, now = new Date() }: { id?: string, now?: Date } = {}
+  { id, now = new Date(), inputFingerprint }: { id?: string, now?: Date, inputFingerprint?: string } = {}
 ): Promise<TriageRecord> {
   const dir = await featurePath(repoPath, slug)
   return withLock(dir, async () => {
@@ -317,7 +318,7 @@ export async function writeTriage(
     const record: TriageRecord = {
       ...result,
       gaps: result.gaps.map((gap, i) => ({ ...gap, issue: plan.issueFor[i] })),
-      inputFingerprint: triageInputFingerprint(docBody(setDocBody(map, body)), sourceIds),
+      inputFingerprint: inputFingerprint ?? triageInputFingerprint(docBody(setDocBody(map, body)), sourceIds),
       ranAt: now.toISOString()
     }
     const state = await readState(dir)
@@ -393,7 +394,7 @@ async function writeDocBody(repoPath: string, slug: string, rel: string, head: (
       const [map, spec] = await Promise.all([readDoc(dir, MAP_FILE), readDoc(dir, 'spec.md')])
       doc = { headLines: head(titleOf(map?.doc, spec?.doc, slug)), gap: '\n', body: '' }
     }
-    const next = setDocBody(doc, markdown)
+    const next = setDocBody(doc, existing ? keepCommentLines(docBody(existing.doc), markdown) : markdown)
     await writeInside(dir, rel, serializeScratchDoc(next))
     return { markdown: docBody(next), fingerprint: stageFingerprint(docBody(next)), updatedAt: new Date().toISOString() }
   })

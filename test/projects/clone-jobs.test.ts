@@ -48,6 +48,8 @@ describe('clone jobs', () => {
       return new Promise((_, reject) => ctx.signal.addEventListener('abort', () => reject(new CloneError('Clone cancelled', 499, 'cancelled'))))
     })
     expect(() => jobs.start(input, async () => 'x')).toThrow(/already being cloned/)
+    // Same folder on a case-insensitive filesystem (macOS)
+    expect(() => jobs.start({ ...input, dest: '/r/github.com/Acme/Shop' }, async () => 'x')).toThrow(/already being cloned/)
     expect(jobs.cancel(job.id)).toBe(true)
     await jobs.settled(job.id)
     expect(signal.aborted).toBe(true)

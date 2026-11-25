@@ -49,7 +49,16 @@ describe('gitEnv', () => {
     const env = gitEnv({})
     expect(env).toMatchObject({ GIT_TERMINAL_PROMPT: '0', GIT_PROGRESS_DELAY: '0', LC_ALL: 'C' })
     expect(env.GIT_SSH_COMMAND).toBe('ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new')
-    expect(gitEnv({ GIT_SSH_COMMAND: 'ssh -i k' }).GIT_SSH_COMMAND).toBe('ssh -i k')
+  })
+
+  it('keeps a user GIT_SSH_COMMAND but still never prompts (advisory: clone hang)', () => {
+    expect(gitEnv({ GIT_SSH_COMMAND: 'ssh -i k' }).GIT_SSH_COMMAND).toBe('ssh -i k -o BatchMode=yes -o StrictHostKeyChecking=accept-new')
+    expect(gitEnv({ GIT_SSH_COMMAND: '/usr/bin/ssh -i k' }).GIT_SSH_COMMAND).toBe('/usr/bin/ssh -i k -o BatchMode=yes -o StrictHostKeyChecking=accept-new')
+    // ssh uses the first value it sees, so the user's own choice still wins
+    expect(gitEnv({ GIT_SSH_COMMAND: 'ssh -o StrictHostKeyChecking=yes' }).GIT_SSH_COMMAND).toBe('ssh -o StrictHostKeyChecking=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new')
+    // Not ssh (a wrapper script): left alone, it may not understand -o
+    expect(gitEnv({ GIT_SSH_COMMAND: 'my-ssh-wrapper' }).GIT_SSH_COMMAND).toBe('my-ssh-wrapper')
+    expect(gitEnv({}).SSH_ASKPASS_REQUIRE).toBe('never')
   })
 })
 
@@ -59,6 +68,8 @@ describe('parseRemoteUrl', () => {
     expect(parseRemoteUrl(' https://gitlab.example.com/group/sub/api ')).toMatchObject({ host: 'gitlab.example.com', path: 'group/sub/api', name: 'api' })
     expect(parseRemoteUrl('ssh://git@github.com:2222/acme/shop.git')).toMatchObject({ host: 'github.com', path: 'acme/shop', name: 'shop' })
     expect(parseRemoteUrl('git@github.com:acme/shop.git')).toMatchObject({ url: 'git@github.com:acme/shop.git', host: 'github.com', path: 'acme/shop', name: 'shop' })
+    // Host names are case-insensitive, so they get one folder
+    expect(parseRemoteUrl('git@GitHub.com:acme/shop.git')).toMatchObject({ host: 'github.com' })
   })
 
   it('rejects local paths, other transports, credentials and option-like input', () => {

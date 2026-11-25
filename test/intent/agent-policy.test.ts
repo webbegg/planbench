@@ -71,6 +71,22 @@ describe('read-only tools', () => {
     expect(await decide('Read', { file_path: '.env.example' })).toBe('allow')
   })
 
+  it('denies other files that commonly hold secrets (advisory)', async () => {
+    for (const file_path of ['.envrc', 'prod.env', '.dev.vars', '.npmrc', '.netrc', '.pypirc', 'certs/server.pem', 'certs/server.key', 'id_rsa', 'deploy/id_ed25519', '.git/config', '.git/HEAD', 'sub/.git/config']) {
+      expect(await decide('Read', { file_path }), file_path).toBe('deny')
+    }
+    expect(await decide('Grep', { pattern: 'x', path: '.git/config' })).toBe('deny')
+    expect(await decide('LS', { path: '.git' })).toBe('deny')
+    // Case variants (case-insensitive filesystems)
+    for (const file_path of ['.GIT/config', '.Npmrc', 'ID_RSA']) expect(await decide('Read', { file_path }), file_path).toBe('deny')
+    // Directory-wide YAML search would print .yarnrc.yml (rg searches hidden files): verify B1
+    expect(await decide('Grep', { pattern: 'Token', type: 'yaml' })).toBe('deny')
+    for (const glob of ['**/*.yml', '*.{yml,yaml}', '*.yaml']) expect(await decide('Grep', { pattern: 'Token', glob }), glob).toBe('deny')
+    for (const file_path of ['src/env.ts', 'README.md', '.gitignore', 'keys.md', 'docs/.github/x.md']) {
+      expect(await decide('Read', { file_path }), file_path).not.toBe('deny')
+    }
+  })
+
   it('denies a missing or non-string path', async () => {
     expect(await decide('Read', {})).toBe('deny')
     expect(await decide('Read', { file_path: 42 })).toBe('deny')

@@ -56,7 +56,7 @@ export function parseRemoteUrl(input: string): RemoteRepo {
   if (scp && !url.includes('://')) {
     const host = scp[2]!
     if (!HOST.test(host)) throw new CloneError('Invalid host')
-    return { url, host, ...repoPath(scp[3]!) }
+    return { url, host: host.toLowerCase(), ...repoPath(scp[3]!) }
   }
 
   let parsed: URL
@@ -77,7 +77,7 @@ export function parseRemoteUrl(input: string): RemoteRepo {
   // URL() resolves "a/../b"; check the path as written
   const rawPath = url.slice(url.indexOf(parsed.host) + parsed.host.length)
   if (rawPath.split('/').includes('..')) throw new CloneError('The URL must point at a repository (host/owner/repo)')
-  return { url, host: parsed.hostname, ...repoPath(parsed.pathname) }
+  return { url, host: parsed.hostname.toLowerCase(), ...repoPath(parsed.pathname) }
 }
 
 /** `<root>/<host>/<owner>/<repo>`: one folder per remote, so same-named repos never collide. */
@@ -88,18 +88,28 @@ export function cloneDestination(root: string, remote: RemoteRepo) {
 /**
  * Environment for git: never wait for a password prompt (a private repo needs a credential helper
  * or an SSH key), print progress at once, English messages for `classifyGitFailure`, and SSH that
- * trusts a host seen for the first time but still refuses a host whose key changed.
+ * trusts a host seen for the first time but still refuses a host whose key changed. A user's own
+ * `GIT_SSH_COMMAND` is kept, with the same options appended when it runs ssh (ssh keeps the first
+ * value of an option, so the user's explicit choices still win).
  */
 export function gitEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const own = env.GIT_SSH_COMMAND?.trim()
+  const runsSsh = !!own && /^(?:\S*\/)?ssh$/.test(own.split(/\s+/)[0]!)
+  const sshCommand = !own ? SSH_DEFAULT : runsSsh ? `${own} ${SSH_NO_PROMPT}` : own
   return {
     ...env,
     GIT_TERMINAL_PROMPT: '0',
     GIT_PROGRESS_DELAY: '0',
     LC_ALL: 'C',
     LANGUAGE: 'C',
-    GIT_SSH_COMMAND: env.GIT_SSH_COMMAND || 'ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new'
+    // ssh may otherwise ask through an askpass program even without a terminal
+    SSH_ASKPASS_REQUIRE: 'never',
+    GIT_SSH_COMMAND: sshCommand
   }
 }
+
+const SSH_NO_PROMPT = '-o BatchMode=yes -o StrictHostKeyChecking=accept-new'
+const SSH_DEFAULT = `ssh ${SSH_NO_PROMPT}`
 
 const MAX_OUTPUT = 4 * 1024 * 1024
 

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { ModelMessage } from 'ai'
 import type { QueryFn } from '../intent/types'
+import { encodeChatEvent } from '../../shared/utils/chat-events'
 import { describeToolUse, readOnlyAgentOptions, resultError, toolUses } from './repo-agent'
 
 /** The repo's own guides for agents and its glossary, read in this order when present. */
@@ -51,6 +52,39 @@ export interface RunRepoChatOptions {
   abortSignal?: AbortSignal
   /** "Read src/pay.ts" for each repository lookup. */
   onTool?: (text: string) => void
+}
+
+/**
+ * Streams a repo chat turn as event lines: each lookup while `run` works, then the reply once
+ * `save` has stored it, or an error. `run` gets the callback to report lookups with.
+ */
+export function repoChatEventStream(
+  run: (onTool: (text: string) => void) => Promise<string>,
+  save: (text: string) => Promise<void>
+): ReadableStream<string> {
+  return new ReadableStream<string>({
+    async start(controller) {
+      const send = (line: string) => {
+        try {
+          controller.enqueue(line)
+        } catch {
+          // the client went away
+        }
+      }
+      try {
+        const text = await run(tool => send(encodeChatEvent({ type: 'tool', text: tool })))
+        await save(text)
+        send(encodeChatEvent({ type: 'text', text }))
+      } catch (error) {
+        send(encodeChatEvent({ type: 'error', message: error instanceof Error ? error.message : String(error) }))
+      }
+      try {
+        controller.close()
+      } catch {
+        // already closed
+      }
+    }
+  })
 }
 
 /**

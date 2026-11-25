@@ -524,6 +524,7 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
               :messages="chat.messages.value"
               :chips="chat.chips.value"
               :draft="chat.draft.value"
+              :activity="chat.activity.value"
               :sending="chat.sending.value"
               :disabled-reason="chatDisabledReason"
               :fingerprint="activeState?.record?.fingerprint"
