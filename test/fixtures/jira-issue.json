@@ -1,0 +1,34 @@
+{
+  "key": "PAY-12",
+  "fields": {
+    "summary": "Support Apple Pay at checkout",
+    "status": { "name": "In Progress" },
+    "issuetype": { "name": "Story" },
+    "priority": { "name": "High" },
+    "assignee": { "displayName": "Ana Pérez" },
+    "reporter": { "displayName": "Bob Smith" },
+    "labels": ["payments", "mobile"],
+    "components": [{ "name": "Checkout" }],
+    "parent": { "key": "PAY-1", "fields": { "summary": "Wallets epic" } },
+    "subtasks": [{ "key": "PAY-13", "fields": { "summary": "iOS button", "status": { "name": "Done" } } }],
+    "issuelinks": [
+      { "type": { "name": "Blocks", "outward": "blocks", "inward": "is blocked by" }, "outwardIssue": { "key": "PAY-20", "fields": { "summary": "Release 2.0" } } },
+      { "type": { "name": "Relates", "outward": "relates to", "inward": "relates to" }, "inwardIssue": { "key": "OPS-3", "fields": { "summary": "PSP contract" } } }
+    ],
+    "description": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+        { "type": "paragraph", "content": [{ "type": "text", "text": "As a shopper I want " }, { "type": "text", "text": "one-tap", "marks": [{ "type": "strong" }] }, { "type": "text", "text": " payment." }] },
+        { "type": "bulletList", "content": [{ "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Works on Safari" }] }] }] }
+      ]
+    },
+    "comment": {
+      "total": 2,
+      "comments": [
+        { "author": { "displayName": "Bob Smith" }, "created": "2026-02-01T09:00:00.000+0000", "body": { "type": "doc", "version": 1, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Design is ready" }] }] } },
+        { "author": { "displayName": "Ana Pérez" }, "created": "2026-02-02T10:30:00.000+0000", "body": { "type": "doc", "version": 1, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Starting today" }] }] } }
+      ]
+    }
+  }
+}
