@@ -24,6 +24,12 @@ export default defineNuxtConfig({
     progress: {
       brigadevRoot: ''
     },
+    // Where "Clone from URL" puts repositories (NUXT_PROJECTS_CLONE_ROOT); empty = ~/.artifactos/repos
+    projects: {
+      cloneRoot: '',
+      // Folder autocomplete in Add project (NUXT_PROJECTS_BROWSE): auto = only when NUXT_ALLOWED_HOSTS is empty | on | off
+      browse: 'auto'
+    },
     // Override with NUXT_AI_FAST_MODEL / NUXT_AI_MODEL / NUXT_AI_AGENT_MODEL
     ai: {
       // NUXT_AI_AUTH: auto (API key if ANTHROPIC_API_KEY is set, else off) | api-key | claude-code | none.
@@ -34,7 +40,7 @@ export default defineNuxtConfig({
       claudeCodePath: '',
       fastModel: 'claude-haiku-5-5',
       model: 'claude-sonnet-5-5',
-      // Claude Agent SDK model for "Build intent"
+      // Claude Agent SDK model for triage (reads the repository)
       agentModel: 'claude-opus-5-5'
     },
     // Source adapters. NUXT_GITHUB_TOKEN (falls back to GITHUB_TOKEN at runtime)

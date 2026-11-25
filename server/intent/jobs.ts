@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import type { IntentEvent } from './build'
+import type { IntentEvent } from './types'
 
-/** In-memory registry of "Build intent" runs (single local user; lost on restart). */
+/** In-memory registry of agent runs such as triage (single local user; lost on restart). */
 
 export type JobStatus = 'running' | 'done' | 'error' | 'cancelled'
 
@@ -21,7 +21,7 @@ export interface JobRunnerContext {
   emit: (event: IntentEvent) => void
 }
 
-/** Resolves with the pack files; `error` marks a finished-but-failed run. */
+/** Resolves with the files the run wrote; `error` marks a finished-but-failed run. */
 export type JobRunner = (ctx: JobRunnerContext) => Promise<{ files: string[], error?: string }>
 
 /** Public shape returned by the API: events after `after` plus paging info. */
@@ -34,7 +34,7 @@ export interface JobView extends Job {
 
 export class JobConflictError extends Error {
   readonly status = 409
-  constructor(message = 'A build is already running for this notebook') {
+  constructor(message = 'A run is already going for this notebook') {
     super(message)
     this.name = 'JobConflictError'
   }
@@ -50,9 +50,11 @@ export interface JobRegistryOptions {
   maxEvents?: number
   /** Finished jobs kept per notebook. */
   keepPerNotebook?: number
+  /** Error message when a run is already going for the notebook. */
+  conflictMessage?: string
 }
 
-export function createJobRegistry({ maxEvents = 2000, keepPerNotebook = 5 }: JobRegistryOptions = {}) {
+export function createJobRegistry({ maxEvents = 2000, keepPerNotebook = 5, conflictMessage }: JobRegistryOptions = {}) {
   const entries = new Map<string, Entry>()
   const byNotebook = new Map<string, string[]>()
 
@@ -72,7 +74,7 @@ export function createJobRegistry({ maxEvents = 2000, keepPerNotebook = 5 }: Job
   }
 
   function startJob(notebookId: string, runner: JobRunner): Job {
-    if (latestEntry(notebookId)?.job.status === 'running') throw new JobConflictError()
+    if (latestEntry(notebookId)?.job.status === 'running') throw new JobConflictError(conflictMessage)
 
     const job: Job = { id: randomUUID(), notebookId, status: 'running', events: [], startedAt: new Date().toISOString() }
     const controller = new AbortController()
@@ -99,7 +101,7 @@ export function createJobRegistry({ maxEvents = 2000, keepPerNotebook = 5 }: Job
         finish('error', message)
       })
       .then(() => {
-        if (job.status === 'cancelled') emit({ at: new Date().toISOString(), kind: 'status', text: 'Build cancelled' })
+        if (job.status === 'cancelled') emit({ at: new Date().toISOString(), kind: 'status', text: 'Cancelled' })
         prune(notebookId)
       })
 
@@ -132,10 +134,10 @@ export function jobView(job: Job, after?: number): JobView {
   return { ...job, events: job.events.slice(offset), eventOffset: offset, eventCount: job.events.length }
 }
 
-let registry: JobRegistry | undefined
+let triageRegistry: JobRegistry | undefined
 
-/** App-wide registry used by the API routes. */
-export function useIntentJobs(): JobRegistry {
-  registry ??= createJobRegistry()
-  return registry
+/** Triage runs (one at a time per notebook). */
+export function useTriageJobs(): JobRegistry {
+  triageRegistry ??= createJobRegistry({ keepPerNotebook: 2, conflictMessage: 'Triage is already running for this notebook' })
+  return triageRegistry
 }

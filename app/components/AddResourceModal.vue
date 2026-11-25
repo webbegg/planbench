@@ -57,13 +57,16 @@ async function submit() {
         <UTabs
           v-model="tab"
           :items="tabs"
+          :content="false"
           class="w-full"
+        />
+        <!-- Both panels share one box, so switching tabs never resizes the modal -->
+        <StablePanels
+          :active="tab"
+          class="pt-2"
         >
           <template #url>
-            <UFormField
-              label="URL"
-              class="pt-2"
-            >
+            <UFormField label="URL">
               <UInput
                 v-model="url"
                 type="url"
@@ -74,7 +77,7 @@ async function submit() {
             </UFormField>
           </template>
           <template #note>
-            <div class="space-y-3 pt-2">
+            <div class="space-y-3">
               <UFormField label="Title">
                 <UInput
                   v-model="note.title"
@@ -85,13 +88,12 @@ async function submit() {
                 <UTextarea
                   v-model="note.markdown"
                   :rows="8"
-                  autoresize
                   class="w-full"
                 />
               </UFormField>
             </div>
           </template>
-        </UTabs>
+        </StablePanels>
         <div class="mt-4 flex justify-end gap-2">
           <UButton
             label="Cancel"

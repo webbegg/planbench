@@ -2,12 +2,21 @@
 import type { RiskLevel, StageKey, StageState, StageStatus } from '#shared/types/stages'
 import { RISK_LEVELS, STAGE_INFO } from '#shared/utils/stages'
 
-export type StageTab = 'brief' | StageKey
+export type StageTab = 'brief' | 'triage' | StageKey
+
+/** Rail badge for the triage step; omitted for notebooks outside a project (no repo to read). */
+export interface TriageBadge {
+  label: string
+  color: 'neutral' | 'success' | 'warning' | 'info'
+  icon: string
+  iconClass: string
+}
 
 defineProps<{
   states: StageState[]
   risk: RiskLevel
   busy?: boolean
+  triage?: TriageBadge
 }>()
 
 const active = defineModel<StageTab>('active', { required: true })
@@ -46,6 +55,32 @@ const riskItems = RISK_LEVELS.map(value => ({
         <span class="block truncate">Brief</span>
         <span class="hidden truncate text-xs text-muted lg:block">The work item, in your words</span>
       </span>
+    </button>
+
+    <button
+      v-if="triage"
+      type="button"
+      class="flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-elevated"
+      :class="active === 'triage' ? 'bg-elevated font-medium' : ''"
+      :aria-current="active === 'triage' ? 'step' : undefined"
+      @click="active = 'triage'"
+    >
+      <UIcon
+        :name="triage.icon"
+        class="size-4 shrink-0"
+        :class="triage.iconClass"
+      />
+      <span class="min-w-0 flex-1">
+        <span class="block truncate">Triage</span>
+        <span class="hidden truncate text-xs text-muted lg:block">Enough to plan? How deep?</span>
+      </span>
+      <UBadge
+        :label="triage.label"
+        :color="triage.color"
+        variant="subtle"
+        size="sm"
+        class="hidden lg:inline-flex"
+      />
     </button>
 
     <button

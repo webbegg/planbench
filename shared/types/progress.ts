@@ -19,8 +19,8 @@ export interface ProgressSpec {
 }
 
 export interface ProgressSnapshot {
-  /** `protocol` = `intent/<slug>/progress.md`; `brigadev` = a brigadev feature doc. */
-  source: 'protocol' | 'brigadev'
+  /** `tickets` = the plan's `Type: task` tickets in `.scratch/<slug>/issues/`; `brigadev` = a brigadev feature doc. */
+  source: 'tickets' | 'brigadev'
   path: string
   title?: string
   tasks: ProgressTask[]
@@ -44,9 +44,9 @@ export interface ProgressCommit {
 }
 
 export interface ProgressResponse {
-  protocol?: ProgressSnapshot
+  tickets?: ProgressSnapshot
   brigadev?: ProgressSnapshot
   commits: ProgressCommit[]
-  /** Absolute intent folder `<repo>/intent/<slug>`, when a repo is set. */
-  intentPath?: string
+  /** Absolute `<repo>/.scratch/<slug>/issues`, for notebooks in a project. */
+  ticketsPath?: string
 }

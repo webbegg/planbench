@@ -9,10 +9,11 @@ const emit = defineEmits<{ 'update:progressDoc': [value: string | undefined] }>(
 const toast = useToast()
 const { data, loading, error, refresh, saveProgressDoc } = useProgress(props.notebookId)
 
-type SourceKey = 'protocol' | 'brigadev'
-const sourceLabels: Record<SourceKey, string> = { protocol: 'Protocol', brigadev: 'Brigadev' }
+type SourceKey = 'tickets' | 'brigadev'
+const SOURCE_KEYS = ['tickets', 'brigadev'] as const
+const sourceLabels: Record<SourceKey, string> = { tickets: 'Tickets', brigadev: 'Brigadev' }
 const selected = ref<SourceKey>()
-const available = computed(() => (['protocol', 'brigadev'] as const).filter(k => data.value?.[k]))
+const available = computed(() => SOURCE_KEYS.filter(k => data.value?.[k]))
 const current = computed<SourceKey | undefined>(() =>
   selected.value && available.value.includes(selected.value) ? selected.value : available.value[0])
 const snapshot = computed<ProgressSnapshot | undefined>(() => current.value ? data.value?.[current.value] : undefined)
@@ -42,8 +43,6 @@ const log = computed(() => {
   const all = snapshot.value?.log ?? []
   return showAllLog.value ? all : all.slice(-10)
 })
-
-const intentLabel = computed(() => data.value?.intentPath ?? `<repo>/intent/${props.slug}`)
 
 const docInput = ref(props.progressDoc ?? '')
 watch(() => props.progressDoc, (value) => {
@@ -78,7 +77,7 @@ function formatDate(iso: string) {
         class="flex gap-1"
       >
         <UButton
-          v-for="key in (['protocol', 'brigadev'] as const)"
+          v-for="key in SOURCE_KEYS"
           :key="key"
           :label="sourceLabels[key]"
           size="xs"
@@ -112,12 +111,17 @@ function formatDate(iso: string) {
       v-if="data && !snapshot"
       class="space-y-1 rounded-md border border-dashed border-default p-3 text-sm text-muted"
     >
-      <p>Hand <code>intent/{{ slug }}/</code> to your harness; it updates progress.md</p>
-      <p class="text-xs break-all">
-        {{ intentLabel }}/progress.md
-      </p>
-      <p class="text-xs">
-        Or link a brigadev feature doc below.
+      <template v-if="data.ticketsPath">
+        <p>No task tickets yet. Approve the plan, then <strong>Create tasks</strong>: each task becomes a ticket your coding agent works through, setting its <code>Status:</code> as it goes.</p>
+        <p class="text-xs break-all">
+          {{ data.ticketsPath }}/
+        </p>
+      </template>
+      <p
+        v-else
+        class="text-xs"
+      >
+        Link a brigadev feature doc below to follow its tasks here.
       </p>
     </div>
 
@@ -197,6 +201,12 @@ function formatDate(iso: string) {
               size="sm"
             />
           </div>
+          <p
+            v-if="task.note"
+            class="text-xs text-dimmed"
+          >
+            {{ task.note }}
+          </p>
           <p
             v-if="task.evidence"
             class="text-xs break-words text-muted"

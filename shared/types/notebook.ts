@@ -6,10 +6,12 @@ export type SourceType = 'note' | 'url' | 'pdf' | 'github' | 'jira'
 export interface Notebook {
   id: string
   title: string
-  /** Filename-safe folder name used for `intent/<slug>/`. */
+  /** Filename-safe folder name: `.scratch/<slug>/` for project notebooks. */
   slug: string
-  /** Absolute path of the target repository the INTENT pack is written into. */
+  /** Absolute path of the target repository (the project's repo for project notebooks). */
   repoPath?: string
+  /** Project whose `.scratch/<slug>/` holds this notebook's files; unset for notebooks stored only in the app. */
+  projectId?: string
   /** Absolute path of a brigadev feature doc (`~/.brigadev/<project>/tasks/<feature>.md`) to track progress from. */
   progressDoc?: string
   /** Planning depth; picks the stage pipeline (default `normal`). */

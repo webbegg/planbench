@@ -5,7 +5,7 @@ import type { StageKey } from '#shared/types/stages'
  * The side chat of one notebook's stages. `send` streams the assistant reply into `draft`
  * (raw text, including any `<edit>` blocks) and resolves with the persisted assistant message.
  */
-export function useStageChat(notebookId: string, stage: Ref<StageKey | undefined>) {
+export function useStageChat(notebookId: string, stage: Ref<StageKey | undefined>, readRepo: Ref<boolean> = ref(true)) {
   const toast = useToast()
   const messages = ref<StageChatMessage[]>([])
   const chips = ref<ContextChip[]>([])
@@ -30,7 +30,7 @@ export function useStageChat(notebookId: string, stage: Ref<StageKey | undefined
     }
     loading.value = true
     try {
-      const res = await api<StageChatResponse>(url(key))
+      const res = await api<StageChatResponse>(url(key), { query: { readRepo: readRepo.value ? '1' : '0' } })
       if (stage.value === key) apply(res)
     } catch (e) {
       toast.add({ title: 'Could not load the chat', description: errorMessage(e), color: 'error' })
@@ -43,6 +43,7 @@ export function useStageChat(notebookId: string, stage: Ref<StageKey | undefined
     controller?.abort()
     load()
   })
+  watch(readRepo, () => load())
 
   async function send(message: string, selection?: string): Promise<StageChatMessage | undefined> {
     const key = stage.value
@@ -55,7 +56,7 @@ export function useStageChat(notebookId: string, stage: Ref<StageKey | undefined
       const res = await fetch(url(key), {
         method: 'POST',
         headers: { 'content-type': 'application/json', [CSRF_HEADER]: '1' },
-        body: JSON.stringify({ message, ...(selection && { selection }) }),
+        body: JSON.stringify({ message, readRepo: readRepo.value, ...(selection && { selection }) }),
         signal: controller.signal
       })
       if (!res.ok || !res.body) {
@@ -69,7 +70,7 @@ export function useStageChat(notebookId: string, stage: Ref<StageKey | undefined
         draft.value += value
       }
       // The server persists both turns; reload to get their ids and the base fingerprint
-      const fresh = await api<StageChatResponse>(url(key))
+      const fresh = await api<StageChatResponse>(url(key), { query: { readRepo: readRepo.value ? '1' : '0' } })
       if (stage.value !== key) return
       apply(fresh)
       return fresh.messages.findLast(m => m.role === 'assistant')

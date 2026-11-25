@@ -10,7 +10,7 @@ mkdirSync(join(repo, 'src'))
 writeFileSync(join(repo, '.env.local'), 'S=1')
 writeFileSync(join(repo, '.env.production'), 'S=1')
 writeFileSync(join(repo, 'src/a.ts'), 'x')
-const policy = createToolPolicy({ repoPath: repo, intentDir: join(repo, 'intent/x') })
+const policy = createToolPolicy({ repoPath: repo })
 const grep = (extra: Record<string, unknown>) => policy('Grep', { pattern: 'S', output_mode: 'content', ...extra })
 
 describe('Grep cannot reach env files through glob/type', () => {

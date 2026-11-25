@@ -13,7 +13,7 @@ useHead({
 
 useSeoMeta({
   title: 'artifactos',
-  description: 'Collect a feature\'s resources in a notebook and build an INTENT pack for coding agents.'
+  description: 'Plan a feature against its repository and hand task tickets to coding agents.'
 })
 </script>
 

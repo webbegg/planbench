@@ -2,14 +2,15 @@
 import type { EditorCustomHandlers, EditorSuggestionMenuItem, TabsItem } from '@nuxt/ui'
 import { Extension } from '@tiptap/core'
 import type { Editor, JSONContent } from '@tiptap/core'
-import { useDebounceFn } from '@vueuse/core'
-import type { Source } from '#shared/types/notebook'
+import { useDebounceFn, useLocalStorage } from '@vueuse/core'
+import type { Notebook, Source } from '#shared/types/notebook'
+import type { Project } from '#shared/types/project'
 import type { RiskLevel, StageKey } from '#shared/types/stages'
-import type { StageChatMessage } from '#shared/types/stage-chat'
+import type { StageChatMessage, StageAnswer } from '#shared/types/stage-chat'
 import { parseAssistantReply } from '#shared/utils/stage-edits'
 import { RISK_LEVELS, STAGE_INFO } from '#shared/utils/stages'
 import { STAGE_TEMPLATES } from '#shared/utils/stage-templates'
-import type { StageTab } from '~/components/StageRail.vue'
+import type { StageTab, TriageBadge } from '~/components/StageRail.vue'
 import type { ProposalView } from '~/components/StageChatPanel.vue'
 import { acceptTr, buildSuggestions, rejectTr, setSuggestionsTr, Suggestions } from '~/components/editor/suggestions/SuggestionsExtension'
 import type { Suggestion } from '~/components/editor/suggestions/SuggestionsExtension'
@@ -40,14 +41,19 @@ const notebookEditor = useTemplateRef('notebookEditor')
 const getEditor = () => notebookEditor.value?.editor
 
 const active = ref<StageTab>('brief')
-const activeState = computed(() => active.value === 'brief' ? undefined : stages.byKey.value.get(active.value))
+/** The active planning stage; undefined on the Brief and Triage tabs. */
+const stageKey = computed<StageKey | undefined>(() => active.value === 'brief' || active.value === 'triage' ? undefined : active.value)
+const activeState = computed(() => stageKey.value && stages.byKey.value.get(stageKey.value))
 // The editor is shown for the Brief and for any stage that has been started
 const showEditor = computed(() => active.value === 'brief' || !!activeState.value?.record)
-const editorKey = computed(() => `${active.value}:${activeState.value?.locked ? 'ro' : 'rw'}`)
+// Bumped when the Brief changes on disk under the editor (triage writes the map's fog)
+const briefVersion = ref(0)
+// Only the Brief's editor remounts on a reload: a stage editor may hold pending chat suggestions
+const editorKey = computed(() => `${active.value}:${activeState.value?.locked ? 'ro' : 'rw'}:${active.value === 'brief' ? briefVersion.value : ''}`)
 
 // After a risk change the active stage may no longer be part of the pipeline
 watch(stages.states, (list) => {
-  if (active.value !== 'brief' && !list.some(s => s.key === active.value)) active.value = 'brief'
+  if (stageKey.value && !list.some(s => s.key === stageKey.value)) active.value = 'brief'
 })
 
 // Autosave the Brief (JSON + markdown export, read by the INTENT writer and the questions endpoint)
@@ -55,6 +61,7 @@ watch(stages.states, (list) => {
 const saveDoc = useDebounceFn((value: JSONContent, docMarkdown: string | undefined) => {
   return save({ doc: value, docMarkdown })
 }, 800)
+let briefSave: Promise<unknown> | undefined
 
 // Stage autosave: one pending write at a time, flushed before switching stages, approving or building
 let pendingStage: { key: StageKey, doc: JSONContent, markdown: string } | undefined
@@ -85,10 +92,10 @@ const doc = computed({
     if (active.value === 'brief') {
       if (!notebook.value) return
       notebook.value.doc = value
-      saveDoc(value, getEditor()?.getMarkdown())
-    } else if (activeState.value && !activeState.value.locked) {
-      stages.setLocalDoc(active.value, value)
-      queueStageSave(active.value, value)
+      briefSave = saveDoc(value, getEditor()?.getMarkdown())
+    } else if (stageKey.value && activeState.value && !activeState.value.locked) {
+      stages.setLocalDoc(stageKey.value, value)
+      queueStageSave(stageKey.value, value)
     }
   }
 })
@@ -99,21 +106,23 @@ async function selectStage(tab: StageTab) {
   active.value = tab
 }
 
-// A stage saved without a TipTap doc (just started from a template) is loaded from its markdown
+// A document without TipTap JSON (a stage just started from a template, or a .scratch file edited
+// outside the app) is loaded from its markdown. No update is emitted, so opening never rewrites the file.
 watch([() => notebookEditor.value?.editor, editorKey], ([editor]) => {
-  const record = activeState.value?.record
-  if (!editor || !record || record.doc || !record.docMarkdown.trim()) return
-  editor.commands.setContent(record.docMarkdown, { contentType: 'markdown' })
+  const source = active.value === 'brief' ? notebook.value : activeState.value?.record
+  if (!editor || !source || source.doc || !source.docMarkdown?.trim()) return
+  editor.commands.setContent(source.docMarkdown, { contentType: 'markdown', emitUpdate: false })
 })
 
 async function startStage(mode: 'template' | 'blank') {
-  if (active.value === 'brief') return
-  await stages.save(active.value, undefined, mode === 'template' ? STAGE_TEMPLATES[active.value] : '')
+  const key = stageKey.value
+  if (!key) return
+  await stages.save(key, undefined, mode === 'template' ? STAGE_TEMPLATES[key] : '')
 }
 
 async function approveStage() {
-  if (active.value === 'brief') return
-  const key = active.value
+  const key = stageKey.value
+  if (!key) return
   if (!(await flushStage())) return
   const fingerprint = stages.byKey.value.get(key)?.record?.fingerprint
   if (fingerprint) await stages.approve(key, fingerprint)
@@ -131,8 +140,14 @@ function insertQuestions(questions: string[]) {
 
 // --- Side chat: context per stage, AI edits shown as inline suggestions ---
 const aiStatus = useAiStatus()
-const chatStage = computed(() => (active.value === 'brief' ? undefined : active.value))
-const chat = useStageChat(id, chatStage)
+// Project notebooks answer through a read-only agent in the repo unless the user turns it off
+const readRepo = useLocalStorage('artifactos:chat-read-repo', true)
+const chat = useStageChat(id, stageKey, readRepo)
+const chatProject = ref<Project>()
+onMounted(async () => {
+  if (!notebook.value?.projectId) return
+  chatProject.value = (await api<{ project: Project }>(`/api/projects/${notebook.value.projectId}`).catch(() => undefined))?.project
+})
 const chatSelection = ref<string>()
 const pendingSuggestions = ref<Suggestion[]>([])
 const failedByMessage = ref<Record<string, number>>({})
@@ -257,23 +272,87 @@ const asideTabs = [
 ] satisfies TabsItem[]
 
 // Stages open on their chat
-watch(active, (tab) => {
-  if (tab !== 'brief') asideTab.value = 'chat'
+watch(stageKey, (key) => {
+  if (key) asideTab.value = 'chat'
 })
+
+// --- Triage (project notebooks: it reads the repository) ---
+async function reloadBrief() {
+  const fresh = await api<Notebook>(`/api/notebooks/${id}`)
+  notebook.value = fresh
+  briefVersion.value++
+}
+const questions = useQuestions(id)
+const triage = useTriage(id, async () => {
+  await Promise.all([reloadBrief(), questions.load()])
+  await chat.load()
+})
+onMounted(() => {
+  if (!notebook.value?.projectId) return
+  triage.load()
+  questions.load()
+})
+
+// --- Grilling: the first stage's chat works through the open tickets ---
+const chatQuestions = computed(() => stageKey.value && stageKey.value === stages.states.value[0]?.key ? questions.open.value : [])
+
+async function recordAnswer(answer: StageAnswer) {
+  // The map is rewritten with the decision line: save pending Brief edits first
+  await briefSave
+  const issue = await questions.answer(answer.issue, answer.answer)
+  if (!issue) return
+  toast.add({ title: 'Answer recorded', description: `${issue.title} → resolved, added to Decisions so far`, icon: 'i-lucide-check' })
+  await Promise.all([reloadBrief(), chat.load()])
+}
+
+const triageBadge = computed<TriageBadge | undefined>(() => {
+  if (!notebook.value?.projectId) return undefined
+  const { triage: result, stale } = triage.view.value
+  if (triage.running.value) return { label: 'Running', color: 'info', icon: 'i-lucide-loader', iconClass: 'text-info animate-spin' }
+  if (!result) return { label: 'Not run', color: 'neutral', icon: 'i-lucide-circle-dashed', iconClass: 'text-muted' }
+  if (stale) return { label: 'Stale', color: 'warning', icon: 'i-lucide-history', iconClass: 'text-warning' }
+  return result.verdict === 'ready'
+    ? { label: 'Ready', color: 'success', icon: 'i-lucide-circle-check', iconClass: 'text-success' }
+    : { label: 'Needs info', color: 'warning', icon: 'i-lucide-circle-help', iconClass: 'text-warning' }
+})
+
+async function runTriage() {
+  await triage.start(async () => {
+    await flushStage()
+    await briefSave
+  })
+}
+
+async function afterTriage() {
+  const first = stages.states.value[0]?.key
+  if (!first) return
+  await selectStage(first)
+  // Grilling happens in the first stage's chat, which needs the stage started
+  if (!stages.byKey.value.get(first)?.record) await stages.save(first, undefined, STAGE_TEMPLATES[first])
+  asideTab.value = 'chat'
+}
 
 function setProgressDoc(value: string | undefined) {
   if (notebook.value) notebook.value.progressDoc = value
 }
 
-const buildOpen = ref(false)
+// --- Tasks: the approved plan becomes one ticket per task, for a coding agent to work ---
+const planState = computed(() => stages.states.value.at(-1))
+const tasksBlocked = computed(() => {
+  if (!notebook.value?.projectId) return 'Task tickets live in the repository: move this notebook into a project first'
+  const state = planState.value
+  if (state?.status !== 'approved') return `Approve the ${state ? STAGE_INFO[state.key].label : 'plan'} first; its tasks become tickets`
+  return undefined
+})
 
-// Flush pending autosaves so the build reads the latest notes and stages
-async function flushSave() {
-  if (!notebook.value) return
-  if (!(await flushStage())) throw new Error('Could not save the stage before building')
-  if (active.value !== 'brief') return
-  await save({ doc: notebook.value.doc, docMarkdown: getEditor()?.getMarkdown() })
-  if (saveState.value === 'error') throw new Error('Could not save the notebook before building')
+async function createTasks() {
+  if (!(await flushStage())) return
+  const result = await questions.createTasks()
+  if (!result) return
+  const parts = [`${result.created} written`, result.kept && `${result.kept} kept (already started)`, result.removed && `${result.removed} replaced`].filter(Boolean)
+  toast.add({ title: 'Task tickets ready', description: `${parts.join(', ')} in .scratch/${notebook.value?.slug}/issues/`, icon: 'i-lucide-list-checks' })
+  asideTab.value = 'progress'
+  asideOpen.value = true
 }
 
 const settingsOpen = ref(false)
@@ -338,16 +417,17 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
       />
 
       <UTooltip
-        text="Set a target repository in notebook settings"
-        :disabled="!!notebook.repoPath"
+        :text="tasksBlocked ?? 'Split the plan into .scratch tickets (Type: task) for your coding agent'"
       >
         <span>
           <UButton
-            icon="i-lucide-hammer"
-            label="Build intent"
+            icon="i-lucide-list-checks"
+            :label="questions.tasks.value.length ? 'Update tasks' : 'Create tasks'"
             size="sm"
-            :disabled="!notebook.repoPath"
-            @click="buildOpen = true"
+            :disabled="!!tasksBlocked"
+            :loading="questions.creatingTasks.value"
+            data-create-tasks
+            @click="createTasks"
           />
         </span>
       </UTooltip>
@@ -366,12 +446,28 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
           :states="stages.states.value"
           :risk="stages.risk.value"
           :busy="stages.busy.value"
+          :triage="triageBadge"
           @update:active="selectStage"
           @update:risk="setRisk"
         />
       </aside>
 
       <div class="min-w-0 flex-1">
+        <TriagePanel
+          v-if="active === 'triage'"
+          :view="triage.view.value"
+          :job="triage.job.value"
+          :running="triage.running.value"
+          :error="triage.error.value"
+          :risk="stages.risk.value"
+          :slug="notebook.slug"
+          :busy="stages.busy.value"
+          :disabled-reason="aiStatus?.auth === 'none' ? aiStatus.reason || 'AI is not configured.' : undefined"
+          @run="runTriage"
+          @cancel="triage.cancel()"
+          @use-risk="setRisk"
+          @next="afterTriage"
+        />
         <StageBar
           v-if="activeState"
           :state="activeState"
@@ -423,6 +519,7 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
           <template #chat>
             <StageChatPanel
               v-model:selection="chatSelection"
+              v-model:read-repo="readRepo"
               class="h-[calc(100vh-var(--ui-header-height)-6rem)] pt-3"
               :messages="chat.messages.value"
               :chips="chat.chips.value"
@@ -431,7 +528,12 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
               :disabled-reason="chatDisabledReason"
               :fingerprint="activeState?.record?.fingerprint"
               :proposals="proposals"
+              :open-questions="chatQuestions"
+              :issues="questions.byFile.value"
+              :recording="questions.recording.value"
+              :repo-name="chatProject?.name"
               @send="sendChat"
+              @record-answer="recordAnswer"
               @stop="chat.stop()"
               @clear="chat.clear()"
               @add-selection="addSelectionToChat"
@@ -472,14 +574,6 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
       @added="(source: Source) => insertResource(source)"
     />
 
-    <BuildIntentSlideover
-      v-model:open="buildOpen"
-      :notebook-id="id"
-      :slug="notebook.slug"
-      :repo-path="notebook.repoPath"
-      :before-start="flushSave"
-    />
-
     <USlideover
       v-model:open="settingsOpen"
       title="Notebook settings"
@@ -497,7 +591,7 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
           </UFormField>
           <UFormField
             label="Target repository"
-            :help="`INTENT pack goes to <repo>/intent/${notebook.slug}/`"
+            :help="`Plans live in <repo>/.scratch/${notebook.slug}/`"
           >
             <UInput
               v-model="settings.repoPath"

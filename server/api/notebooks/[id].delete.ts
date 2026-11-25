@@ -1,5 +1,5 @@
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')!
-  await useNotebookStore().remove(id)
+  await withStoreErrors(() => useNotebookStore().remove(id))
   return { ok: true }
 })

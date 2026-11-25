@@ -2,8 +2,9 @@ import { createTextStreamResponse, generateText, streamText } from 'ai'
 import type { LanguageModel, ModelMessage } from 'ai'
 import type { Notebook, Source } from '../../shared/types/notebook'
 import type { ContextChip, StageChatMessage } from '../../shared/types/stage-chat'
+import { openQuestions, type PlanIssue } from '../../shared/types/issue'
 import type { RiskLevel, StageKey, StageState } from '../../shared/types/stages'
-import { EDIT_FORMAT_EXAMPLE } from '../../shared/utils/stage-edits'
+import { ANSWER_FORMAT_EXAMPLE, EDIT_FORMAT_EXAMPLE } from '../../shared/utils/stage-edits'
 import { stagesFor, STAGE_INFO, upstreamOf } from '../../shared/utils/stages'
 import { sourceDocuments } from './prompts'
 
@@ -20,6 +21,10 @@ export interface StageChatContextInput {
   sources: Source[]
   /** Markdown the user attached from the editor selection. */
   selection?: string
+  /** The feature's tickets; the open grilling/research ones are worked through in the first stage. */
+  issues?: PlanIssue[]
+  /** Project repository: its guide files, and whether this turn may read it (read-only agent). */
+  repo?: { name: string, files: { path: string, text: string }[], canRead: boolean }
 }
 
 export interface StageChatContext {
@@ -42,7 +47,32 @@ function section(tag: string, body: string, attrs = '') {
   return `<${tag}${attrs}>\n${body.trim() || '(empty)'}\n</${tag}>`
 }
 
-function rules(stage: StageKey, hasSelection: boolean) {
+function questionList(open: PlanIssue[]) {
+  return open.map((issue) => {
+    const lines = [
+      `<question issue="${issue.file}" type="${issue.type}"${issue.blocking ? ' blocking="yes"' : ''}>`,
+      issue.question ?? issue.title,
+      ...(issue.why ? [`Why it matters: ${issue.why}`] : []),
+      ...(issue.recommendation ? [`Recommended answer: ${issue.recommendation}`] : []),
+      '</question>'
+    ]
+    return lines.join('\n')
+  }).join('\n')
+}
+
+const GRILLING_RULES = [
+  'Grilling: work through <open_questions> one question at a time, in the listed order (blocking first). Ask exactly one question per reply, with your recommended answer and why, so the user can accept it or correct it.',
+  `When the user answers (or accepts your recommendation), record it with an answer block, then ask the next open question:\n${ANSWER_FORMAT_EXAMPLE}`,
+  'Only record what the user actually said or accepted; never answer a question on their behalf. For a research question you can answer from the documents, propose the answer and let the user confirm it.',
+  'When a recorded answer is a finding this stage should hold, also propose an edit that records it in the document.'
+]
+
+const REPO_RULES = [
+  'You can read the project repository with Read, Grep and Glob (read-only). Look things up when the answer depends on the code instead of guessing; read only what the question needs.',
+  'Cite code as `path:line`. Your final message is the reply: keep tool chatter out of it.'
+]
+
+function rules(stage: StageKey, hasSelection: boolean, grilling: boolean, canRead: boolean) {
   const info = STAGE_INFO[stage]
   const boundary = STAGE_BOUNDARY[stage]
   const lines = [
@@ -55,6 +85,8 @@ function rules(stage: StageKey, hasSelection: boolean) {
     'Mark guesses and unverified claims with [ASSUMPTION].',
     'Cite sources as [src:<id>] using the ids in <documents>.'
   ]
+  if (canRead) lines.push(...REPO_RULES)
+  if (grilling) lines.push(...GRILLING_RULES)
   if (hasSelection) lines.push('The user attached a selection from the document: focus your answer and edits on it.')
   return `<rules>\n${lines.map(line => `- ${line}`).join('\n')}\n</rules>`
 }
@@ -66,6 +98,8 @@ function rules(stage: StageKey, hasSelection: boolean) {
  */
 export function buildStageChatContext(input: StageChatContextInput): StageChatContext {
   const { notebook, stage, risk, states, sources, selection } = input
+  // Grilling happens in the first stage of the pipeline (Research, or Quick at low risk)
+  const open = stagesFor(risk)[0] === stage ? openQuestions(input.issues ?? []) : []
   const info = STAGE_INFO[stage]
   const markdownOf = (key: StageKey) => states.find(s => s.key === key)?.record?.docMarkdown ?? ''
 
@@ -92,6 +126,25 @@ export function buildStageChatContext(input: StageChatContextInput): StageChatCo
     chips.push({ kind: 'sources', label: `${sources.length} sources`, included: true, tokens: tokens(renderedSources) })
   }
 
+  const { repo } = input
+  if (repo) {
+    const guides = repo.files.map(f => `<file path="${f.path}">\n${f.text}\n</file>`).join('\n')
+    parts.push(section('repository', guides || '(no AGENTS.md, CLAUDE.md or CONTEXT.md)', ` name="${repo.name.replace(/"/g, '')}"`))
+    chips.push({
+      kind: 'repo',
+      label: repo.name,
+      included: true,
+      tokens: tokens(guides),
+      note: repo.canRead ? `${repo.files.map(f => f.path).join(', ') || 'No guide files'} + read-only lookups` : 'Repo guides only (reading is off)'
+    })
+  }
+
+  if (open.length) {
+    const list = questionList(open)
+    parts.push(section('open_questions', list))
+    chips.push({ kind: 'questions', label: `${open.length} open question${open.length === 1 ? '' : 's'}`, included: true, tokens: tokens(list), note: 'Tickets from triage, blocking first' })
+  }
+
   if (selection) {
     parts.push(section('selection', selection))
     chips.push({ kind: 'selection', label: 'Selection', included: true, tokens: tokens(selection) })
@@ -104,7 +157,7 @@ export function buildStageChatContext(input: StageChatContextInput): StageChatCo
   }
 
   const role = `You are a planning partner helping the user write the "${info.label}" stage of a software plan. The question this stage answers: "${info.question}"`
-  const system = [parts.join('\n\n'), role, rules(stage, !!selection)].join('\n\n')
+  const system = [parts.join('\n\n'), role, rules(stage, !!selection, open.length > 0, !!repo?.canRead)].join('\n\n')
   return { system, chips }
 }
 
