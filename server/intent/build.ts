@@ -3,6 +3,7 @@ import { lstat, readdir } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import type { HookCallback, Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { Notebook, Source } from '../../shared/types/notebook'
+import type { StageState } from '../../shared/types/stages'
 import { buildIntentPrompt } from './agent-prompt'
 import { createToolPolicy, type ToolPolicy } from './agent-policy'
 import { writeIntentContext } from './writer'
@@ -29,6 +30,8 @@ export interface RunIntentBuildInput {
   repoPath: string
   notebook: Notebook
   sources: Source[]
+  /** Planning stage states; written stages are included in `context/notebook.md`. */
+  stages?: StageState[]
   githubToken?: string
   /** Optional path to an installed `claude` binary (NUXT_AI_CLAUDE_CODE_PATH); the SDK's bundled one otherwise. */
   claudeCodePath?: string
@@ -82,7 +85,7 @@ export async function listIntentFiles(dir: string): Promise<string[]> {
 }
 
 export async function runIntentBuild(input: RunIntentBuildInput): Promise<{ files: string[], result: IntentBuildResult }> {
-  const { repoPath, notebook, sources, githubToken, claudeCodePath, model, query, onEvent, signal } = input
+  const { repoPath, notebook, sources, stages, githubToken, claudeCodePath, model, query, onEvent, signal } = input
   const emit = (kind: IntentEventKind, text: string) => onEvent({ at: new Date().toISOString(), kind, text })
   const display = (path: unknown) => {
     if (typeof path !== 'string') return ''
@@ -91,7 +94,7 @@ export async function runIntentBuild(input: RunIntentBuildInput): Promise<{ file
   }
 
   emit('status', 'Writing notebook and source snapshots')
-  const { dir, written } = await writeIntentContext({ repoPath, notebook, sources })
+  const { dir, written } = await writeIntentContext({ repoPath, notebook, sources, stages })
   const intentRelDir = relative(repoPath, dir).split(sep).join('/')
   emit('status', `Wrote ${written.length} context files to ${intentRelDir}/context/`)
 

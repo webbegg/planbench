@@ -1,5 +1,7 @@
 import type { H3Event } from 'h3'
 import type { ZodType } from 'zod'
+import type { StageKey } from '../../shared/types/stages'
+import { isStageKey } from '../../shared/utils/stages'
 import type { NotebookStore } from './notebook-store'
 
 let store: NotebookStore | undefined
@@ -22,6 +24,19 @@ export async function withStoreErrors<T>(fn: () => Promise<T>): Promise<T> {
     }
     throw error
   }
+}
+
+/** `stage` route param, 400 when it is not a known stage key. */
+export function getStageParam(event: H3Event): StageKey {
+  const stage = getRouterParam(event, 'stage')
+  if (!isStageKey(stage)) throw createError({ status: 400, message: 'Unknown stage' })
+  return stage
+}
+
+/** Public view of a notebook's planning stages. */
+export async function stagesResponse(id: string) {
+  const { risk, states } = await withStoreErrors(() => useNotebookStore().stages(id))
+  return { risk, states }
 }
 
 export function readBodyWith<T>(event: H3Event, schema: ZodType<T>) {

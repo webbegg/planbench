@@ -7,7 +7,7 @@ import { intentDir, IntentError } from '../../../intent/writer'
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')!
   const store = useNotebookStore()
-  const [notebook, sources] = await withStoreErrors(() => Promise.all([store.require(id), store.listSources(id)]))
+  const [notebook, sources, { states: stages }] = await withStoreErrors(() => Promise.all([store.require(id), store.listSources(id), store.stages(id)]))
   const repoPath = notebook.repoPath
   if (!repoPath) throw createError({ status: 400, message: 'Set a target repository in notebook settings' })
 
@@ -31,7 +31,7 @@ export default defineEventHandler(async (event) => {
 
   try {
     const job = useIntentJobs().startJob(id, async ({ signal, emit }) => {
-      const { files, result } = await runIntentBuild({ repoPath, notebook, sources, githubToken, claudeCodePath: codePath, model, query, onEvent: emit, signal })
+      const { files, result } = await runIntentBuild({ repoPath, notebook, sources, stages, githubToken, claudeCodePath: codePath, model, query, onEvent: emit, signal })
       return { files, error: result.status === 'error' ? result.message : undefined }
     })
     return jobView(job)

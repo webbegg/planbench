@@ -3,6 +3,8 @@ import type { Stats } from 'node:fs'
 import { lstat, mkdir, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Notebook, Source } from '../../shared/types/notebook'
+import type { StageState } from '../../shared/types/stages'
+import { STAGE_INFO } from '../../shared/utils/stages'
 
 /**
  * Deterministic writer for the `intent/<slug>/context/` part of an INTENT pack.
@@ -112,11 +114,43 @@ export function renderSourcesIndex(sources: Source[]): string {
   return lines.join('\n') + '\n'
 }
 
-/** `context/notebook.md`: the user's raw intent notes. */
-export function renderNotebookFile(notebook: Notebook): string {
+/** Pushes ATX headings down `levels` (max h6) so a document nests under a section; code fences are left alone. */
+function demoteHeadings(markdown: string, levels: number): string {
+  let fence: string | undefined
+  return markdown.split('\n').map((line) => {
+    const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+    if (marker) {
+      if (!fence) fence = marker
+      else if (marker.startsWith(fence)) fence = undefined
+      return line
+    }
+    if (fence) return line
+    return line.replace(/^(#{1,6})(?=\s|$)/, hashes => '#'.repeat(Math.min(6, hashes.length + levels)))
+  }).join('\n')
+}
+
+function stageStatusLine(stage: StageState): string {
+  const fp = stage.record ? ` · fingerprint ${stage.record.fingerprint.slice(0, 12)}` : ''
+  if (stage.status === 'approved') return `Status: approved${fp}`
+  if (stage.status === 'draft') return `Status: draft (not approved)${fp}`
+  if (stage.status === 'changed') return `Status: changed since approval (not approved)${fp}`
+  return `Status: stale, an upstream stage changed after approval (not approved)${fp}`
+}
+
+/**
+ * `context/notebook.md`: the Brief (the user's own notes) followed by every written
+ * planning stage, each labelled with its approval status and content fingerprint.
+ */
+export function renderNotebookFile(notebook: Notebook, stages: StageState[] = []): string {
   const title = notebook.title.replace(/\s+/g, ' ').trim() || 'Untitled notebook'
   const body = notebook.docMarkdown?.trim() || '_The notebook has no notes yet._'
-  return `# ${title}\n\n${body}\n`
+  const written = stages.filter(s => s.status !== 'empty' && s.record?.docMarkdown.trim())
+  if (!written.length) return `# ${title}\n\n${body}\n`
+  const parts = [`# ${title}`, '## Brief', demoteHeadings(body, 2)]
+  for (const stage of written) {
+    parts.push(`## Stage: ${STAGE_INFO[stage.key].label}`, stageStatusLine(stage), demoteHeadings(stage.record!.docMarkdown.trim(), 2))
+  }
+  return parts.join('\n\n') + '\n'
 }
 
 /** Writes via `<file>.tmp` + rename; the tmp is created exclusively so a planted symlink is never followed. */
@@ -133,6 +167,8 @@ export interface WriteIntentContextInput {
   repoPath: string
   notebook: Notebook
   sources: Source[]
+  /** Planning stage states (from the notebook store); written stages are appended to `notebook.md`. */
+  stages?: StageState[]
 }
 
 export interface WriteIntentContextResult {
@@ -145,7 +181,7 @@ export interface WriteIntentContextResult {
 }
 
 export async function writeIntentContext(input: WriteIntentContextInput): Promise<WriteIntentContextResult> {
-  const { repoPath, notebook, sources } = input
+  const { repoPath, notebook, sources, stages } = input
   // Validate everything before touching the filesystem
   const ids = new Set<string>()
   for (const s of sources) {
@@ -166,7 +202,7 @@ export async function writeIntentContext(input: WriteIntentContextInput): Promis
   intentDir(repoPath, notebook.slug)
 
   const files: Array<[string, string]> = [
-    ['context/notebook.md', renderNotebookFile(notebook)],
+    ['context/notebook.md', renderNotebookFile(notebook, stages)],
     ['context/sources.md', renderSourcesIndex(sources)],
     ...sources.map(s => [`context/sources/${s.id}.md`, renderSourceFile(s)] as [string, string])
   ]
