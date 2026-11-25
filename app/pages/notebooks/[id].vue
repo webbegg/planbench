@@ -5,7 +5,7 @@ import type { Editor, JSONContent } from '@tiptap/core'
 import { useDebounceFn } from '@vueuse/core'
 import type { Notebook, Source } from '#shared/types/notebook'
 import type { RiskLevel, StageKey } from '#shared/types/stages'
-import type { StageChatMessage } from '#shared/types/stage-chat'
+import type { StageChatMessage, StageAnswer } from '#shared/types/stage-chat'
 import { parseAssistantReply } from '#shared/utils/stage-edits'
 import { RISK_LEVELS, STAGE_INFO } from '#shared/utils/stages'
 import { STAGE_TEMPLATES } from '#shared/utils/stage-templates'
@@ -47,7 +47,8 @@ const activeState = computed(() => stageKey.value && stages.byKey.value.get(stag
 const showEditor = computed(() => active.value === 'brief' || !!activeState.value?.record)
 // Bumped when the Brief changes on disk under the editor (triage writes the map's fog)
 const briefVersion = ref(0)
-const editorKey = computed(() => `${active.value}:${activeState.value?.locked ? 'ro' : 'rw'}:${briefVersion.value}`)
+// Only the Brief's editor remounts on a reload: a stage editor may hold pending chat suggestions
+const editorKey = computed(() => `${active.value}:${activeState.value?.locked ? 'ro' : 'rw'}:${active.value === 'brief' ? briefVersion.value : ''}`)
 
 // After a risk change the active stage may no longer be part of the pipeline
 watch(stages.states, (list) => {
@@ -273,10 +274,28 @@ async function reloadBrief() {
   notebook.value = fresh
   briefVersion.value++
 }
-const triage = useTriage(id, reloadBrief)
-onMounted(() => {
-  if (notebook.value?.projectId) triage.load()
+const questions = useQuestions(id)
+const triage = useTriage(id, async () => {
+  await Promise.all([reloadBrief(), questions.load()])
+  await chat.load()
 })
+onMounted(() => {
+  if (!notebook.value?.projectId) return
+  triage.load()
+  questions.load()
+})
+
+// --- Grilling: the first stage's chat works through the open tickets ---
+const chatQuestions = computed(() => stageKey.value && stageKey.value === stages.states.value[0]?.key ? questions.open.value : [])
+
+async function recordAnswer(answer: StageAnswer) {
+  // The map is rewritten with the decision line: save pending Brief edits first
+  await briefSave
+  const issue = await questions.answer(answer.issue, answer.answer)
+  if (!issue) return
+  toast.add({ title: 'Answer recorded', description: `${issue.title} → resolved, added to Decisions so far`, icon: 'i-lucide-check' })
+  await Promise.all([reloadBrief(), chat.load()])
+}
 
 const triageBadge = computed<TriageBadge | undefined>(() => {
   if (!notebook.value?.projectId) return undefined
@@ -296,9 +315,13 @@ async function runTriage() {
   })
 }
 
-function afterTriage() {
+async function afterTriage() {
   const first = stages.states.value[0]?.key
-  if (first) selectStage(first)
+  if (!first) return
+  await selectStage(first)
+  // Grilling happens in the first stage's chat, which needs the stage started
+  if (!stages.byKey.value.get(first)?.record) await stages.save(first, undefined, STAGE_TEMPLATES[first])
+  asideTab.value = 'chat'
 }
 
 function setProgressDoc(value: string | undefined) {
@@ -487,7 +510,11 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
               :disabled-reason="chatDisabledReason"
               :fingerprint="activeState?.record?.fingerprint"
               :proposals="proposals"
+              :open-questions="chatQuestions"
+              :issues="questions.byFile.value"
+              :recording="questions.recording.value"
               @send="sendChat"
+              @record-answer="recordAnswer"
               @stop="chat.stop()"
               @clear="chat.clear()"
               @add-selection="addSelectionToChat"

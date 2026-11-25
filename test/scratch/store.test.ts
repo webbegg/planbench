@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  answerIssue,
   createFeature,
   listFeatures,
   readFeature,
@@ -229,6 +230,28 @@ describe('triage', () => {
     expect(triageInputFingerprint(withDecision, ['src1'])).toBe(record.inputFingerprint)
     expect(triageInputFingerprint(feature.brief.markdown.replace('Apple Pay', 'Google Pay'), ['src1'])).not.toBe(record.inputFingerprint)
     expect(triageInputFingerprint(feature.brief.markdown, ['src1', 'src2'])).not.toBe(record.inputFingerprint)
+  })
+
+  it('answering a ticket resolves it and indexes it in the map, without making triage stale', async () => {
+    const record = await writeTriage(repo, 'pay', result([gap('Limits'), gap('Owner')]), [])
+    const issue = await answerIssue(repo, 'pay', 'issues/01-limits.md', 'Up to 1000 EUR.')
+    expect(issue).toMatchObject({ file: 'issues/01-limits.md', status: 'resolved', answer: 'Up to 1000 EUR.' })
+    expect(await read('pay', 'issues', '01-limits.md')).toMatch(/Status: resolved[\s\S]*## Answer\n\nUp to 1000 EUR\.\n/)
+    const feature = await readFeature(repo, 'pay')
+    expect(feature.brief.markdown).toContain('- [Limits](issues/01-limits.md): Up to 1000 EUR.')
+    expect(triageInputFingerprint(feature.brief.markdown, [])).toBe(record.inputFingerprint)
+    // a re-run keeps the answered ticket and does not ask it again
+    const again = await writeTriage(repo, 'pay', result([gap('Limits'), gap('Owner')]), [])
+    expect(again.gaps.map(g => g.issue)).toEqual(['issues/01-limits.md', 'issues/02-owner.md'])
+    expect(await read('pay', 'issues', '01-limits.md')).toContain('Up to 1000 EUR.')
+  })
+
+  it('answering rejects anything but an existing ticket file', async () => {
+    await writeTriage(repo, 'pay', result([gap('Limits')]), [])
+    for (const file of ['map.md', 'issues/../map.md', 'issues/09-nope.md', '../x/issues/01-limits.md', 'issues/01-Limits.md']) {
+      await expect(answerIssue(repo, 'pay', file, 'x')).rejects.toBeInstanceOf(ScratchError)
+    }
+    await expect(answerIssue(repo, 'pay', 'issues/01-limits.md', '   ')).rejects.toBeInstanceOf(ScratchError)
   })
 
   it('state updates keep the triage record and keys the app does not know', async () => {

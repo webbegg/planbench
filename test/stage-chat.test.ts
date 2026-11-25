@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Notebook } from '../shared/types/notebook'
 import type { RiskLevel, StageKey, StageRecord } from '../shared/types/stages'
 import type { StageChatMessage } from '../shared/types/stage-chat'
+import type { PlanIssue } from '../shared/types/issue'
 import { computeStageStates, STAGE_INFO } from '../shared/utils/stages'
 import { EDIT_FORMAT_EXAMPLE } from '../shared/utils/stage-edits'
 import { buildStageChatContext, runStageChat, toModelMessages } from '../server/ai/stage-chat'
@@ -100,6 +101,43 @@ describe('buildStageChatContext', () => {
       sources: [makeSource({ markdown: 'x'.repeat(30_000) })]
     })
     expect(system).toContain('[truncated]')
+  })
+})
+
+describe('grilling', () => {
+  const issue = (n: number, patch: Partial<PlanIssue> = {}): PlanIssue => ({
+    file: `issues/0${n}-q${n}.md`, number: n, title: `Q${n}`, type: 'grilling', status: 'open', source: 'triage',
+    question: `QUESTION-${n}?`, why: `WHY-${n}`, recommendation: `RECOMMEND-${n}`, blocking: false, answered: false, commented: false, ...patch
+  })
+  const issues = [
+    issue(1),
+    issue(2, { blocking: true }),
+    issue(3, { status: 'resolved', answered: true, answer: 'DONE-3' }),
+    issue(4, { type: 'task' })
+  ]
+
+  it('gives the first stage the open questions, blocking first, and teaches the answer format', () => {
+    const { system, chips } = buildStageChatContext({ notebook, stage: 'research', ...normal, sources: [], issues })
+    const open = system.slice(system.indexOf('<open_questions>'), system.indexOf('</open_questions>'))
+    expect(open.indexOf('QUESTION-2?')).toBeGreaterThan(-1)
+    expect(open.indexOf('QUESTION-2?')).toBeLessThan(open.indexOf('QUESTION-1?'))
+    expect(open).toContain('issues/02-q2.md')
+    expect(open).toContain('RECOMMEND-1')
+    expect(open).toContain('WHY-1')
+    expect(open).not.toContain('QUESTION-3?')
+    expect(open).not.toContain('QUESTION-4?')
+    expect(system).toContain('<answer issue="issues/NN-slug.md">')
+    expect(system).toMatch(/one question at a time/i)
+    expect(chips.find(c => c.kind === 'questions')).toMatchObject({ label: '2 open questions', included: true })
+  })
+
+  it('applies to quick plans too, and not to later stages or when nothing is open', () => {
+    const quick = records('low', { quick: 'QUICK-TEXT' }, [])
+    expect(buildStageChatContext({ notebook, stage: 'quick', ...quick, sources: [], issues }).system).toContain('<open_questions>')
+    expect(buildStageChatContext({ notebook, stage: 'spec', ...normal, sources: [], issues }).system).not.toContain('<open_questions>')
+    const none = buildStageChatContext({ notebook, stage: 'research', ...normal, sources: [], issues: [issues[2]!] })
+    expect(none.system).not.toContain('<open_questions>')
+    expect(none.chips.some(c => c.kind === 'questions')).toBe(false)
   })
 })
 

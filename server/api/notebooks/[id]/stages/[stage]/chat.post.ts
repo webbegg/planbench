@@ -15,7 +15,7 @@ export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')!
   const stage = getStageParam(event)
   const { message, selection } = await readBodyWith(event, body)
-  const { store, notebook, sources, risk, states, state } = await loadStageChat(id, stage)
+  const { store, notebook, sources, issues, risk, states, state } = await loadStageChat(id, stage)
 
   if (state.locked) throw createError({ status: 409, message: `Approve ${STAGE_INFO[state.blockedBy!].label} first` })
   if (!state.record) throw createError({ status: 409, message: 'Start the stage first' })
@@ -26,7 +26,7 @@ export default defineEventHandler(async (event) => {
   // The version the proposed edits are written against
   const baseFingerprint = state.record.fingerprint
   const history = await store.chatMessages(id, stage)
-  const { system } = buildStageChatContext({ notebook, stage, risk, states, sources, selection })
+  const { system } = buildStageChatContext({ notebook, stage, risk, states, sources, selection, issues })
   const messages = toModelMessages(history, message, selection)
 
   await store.appendChatMessage(id, stage, {

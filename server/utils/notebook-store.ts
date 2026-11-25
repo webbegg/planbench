@@ -576,9 +576,9 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
 
   // ---- triage ----
 
-  async function requireFiles(notebookId: string) {
+  async function requireFiles(notebookId: string, why = 'Triage reads the repository') {
     const loaded = await requireLoaded(notebookId)
-    if (!loaded.files) throw new NotebookError('Triage reads the repository: move this notebook into a project first')
+    if (!loaded.files) throw new NotebookError(`${why}: move this notebook into a project first`)
     return { ...loaded, files: loaded.files }
   }
 
@@ -608,6 +608,19 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
     return { triage: record, stale: current !== record.inputFingerprint }
   }
 
+  // ---- tickets (grilling) ----
+
+  /** The feature's ticket files; none for notebooks outside a project. */
+  async function issues(notebookId: string) {
+    const { files } = await requireLoaded(notebookId)
+    return files?.feature.issues ?? []
+  }
+
+  async function answerIssue(notebookId: string, file: string, answer: string) {
+    const { files: { repoPath, feature } } = await requireFiles(notebookId, 'Questions live in the repository')
+    return onFiles(() => scratch.answerIssue(repoPath, feature.slug, file, answer))
+  }
+
   return {
     brigadevRoot,
     listProjects, getProject, requireProject, createProject, removeProject, syncProject, adoptLegacyNotebooks,
@@ -615,7 +628,8 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
     stages, saveStage, approveStage, revokeStage,
     chatMessages, appendChatMessage, clearChat,
     listSources, getSource, addSource, updateSource, removeSource,
-    triageInput, saveTriage, triage
+    triageInput, saveTriage, triage,
+    issues, answerIssue
   }
 }
 

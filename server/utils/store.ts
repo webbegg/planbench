@@ -45,18 +45,18 @@ export async function stagesResponse(id: string) {
 export async function loadStageChat(id: string, stage: StageKey) {
   const store = useNotebookStore()
   return withStoreErrors(async () => {
-    const [notebook, ctx, sources] = await Promise.all([store.require(id), store.stages(id), store.listSources(id)])
+    const [notebook, ctx, sources, issues] = await Promise.all([store.require(id), store.stages(id), store.listSources(id), store.issues(id)])
     if (!stagesFor(ctx.risk).includes(stage)) {
       throw new NotebookError(`${STAGE_INFO[stage].label} is not part of the ${ctx.risk}-risk pipeline`)
     }
-    return { store, notebook, sources, risk: ctx.risk, states: ctx.states, state: ctx.states.find(s => s.key === stage)! }
+    return { store, notebook, sources, issues, risk: ctx.risk, states: ctx.states, state: ctx.states.find(s => s.key === stage)! }
   })
 }
 
 /** A stage's chat thread plus the context chips (computed without a selection). */
 export async function stageChatResponse(id: string, stage: StageKey): Promise<StageChatResponse> {
-  const { store, notebook, sources, risk, states } = await loadStageChat(id, stage)
-  const { chips } = buildStageChatContext({ notebook, stage, risk, states, sources })
+  const { store, notebook, sources, issues, risk, states } = await loadStageChat(id, stage)
+  const { chips } = buildStageChatContext({ notebook, stage, risk, states, sources, issues })
   return { messages: await store.chatMessages(id, stage), chips }
 }
 

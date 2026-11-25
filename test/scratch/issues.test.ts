@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseIssue, planTriageIssues, renderGapIssue } from '../../server/scratch/issues'
+import { addDecision, parseIssue, planTriageIssues, renderGapIssue, resolveIssueText } from '../../server/scratch/issues'
 import type { TriageGap } from '../../shared/types/triage'
 
 const gap = (patch: Partial<TriageGap> = {}): TriageGap => ({
@@ -31,6 +31,46 @@ describe('renderGapIssue', () => {
       file: 'issues/12-card-limits.md', number: 12, title: 'Card limits', type: 'research', status: 'open',
       source: 'triage', question: 'What is the max amount?', answered: false, commented: false
     })
+  })
+})
+
+describe('grilling fields', () => {
+  it('parseIssue reads blocking, why, the recommendation and the answer', () => {
+    const { file, text } = renderGapIssue(gap(), 1)
+    expect(parseIssue(file, text)).toMatchObject({ blocking: true, why: 'Changes validation', recommendation: '1000 EUR', answered: false })
+    expect(parseIssue(file, text)).not.toHaveProperty('answer')
+    const resolved = resolveIssueText(text, 'Up to 500 EUR.')
+    expect(parseIssue(file, resolved)).toMatchObject({ status: 'resolved', answered: true, answer: 'Up to 500 EUR.' })
+  })
+
+  it('resolveIssueText sets Status: resolved and writes ## Answer before ## Comments, keeping other lines', () => {
+    const text = '# Flags\n\nType: grilling\nStatus: claimed\nOwner: ana\n\n## Question\n\nWhich flags?\n\n## Comments\n\n- ana: ask ops\n'
+    expect(resolveIssueText(text, 'Only `--model`.')).toBe(
+      '# Flags\n\nType: grilling\nStatus: resolved\nOwner: ana\n\n## Question\n\nWhich flags?\n\n## Answer\n\nOnly `--model`.\n\n## Comments\n\n- ana: ask ops\n'
+    )
+  })
+
+  it('resolveIssueText replaces an earlier answer', () => {
+    const once = resolveIssueText(renderGapIssue(gap(), 1).text, 'A')
+    const twice = resolveIssueText(once, 'B')
+    expect(twice).toContain('## Answer\n\nB\n')
+    expect(twice).not.toContain('\nA\n')
+    expect(twice.match(/## Answer/g)).toHaveLength(1)
+  })
+
+  it('addDecision appends one linked line per ticket, replacing that ticket\'s earlier line', () => {
+    const body = '## Destination\n\nPay.\n\n## Decisions so far\n\n<!-- one line per resolved ticket -->\n\n## Not yet specified\n\n- fog\n'
+    const issue = { file: 'issues/01-limits.md', title: 'Limits' }
+    const once = addDecision(body, issue, 'Up to\n500 EUR.')
+    expect(once).toBe('## Destination\n\nPay.\n\n## Decisions so far\n\n<!-- one line per resolved ticket -->\n\n- [Limits](issues/01-limits.md): Up to 500 EUR.\n\n## Not yet specified\n\n- fog\n')
+    const twice = addDecision(addDecision(once, { file: 'issues/02-owner.md', title: 'Owner' }, 'Ops'), issue, '900 EUR')
+    expect(twice).toContain('- [Limits](issues/01-limits.md): 900 EUR\n- [Owner](issues/02-owner.md): Ops\n')
+    expect(twice).not.toContain('500 EUR')
+  })
+
+  it('addDecision creates the section when the map has none and caps the gist', () => {
+    const out = addDecision('## Destination\n\nPay.\n', { file: 'issues/01-a.md', title: 'A' }, 'x'.repeat(400))
+    expect(out).toMatch(/## Decisions so far\n\n- \[A\]\(issues\/01-a\.md\): x{200}…\n$/)
   })
 })
 

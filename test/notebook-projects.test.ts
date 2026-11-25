@@ -205,8 +205,21 @@ describe('triage', () => {
     expect((await store.triage(nb.id)).stale).toBe(true)
   })
 
+  it('lists the tickets and answers them through the notebook', async () => {
+    const project = await store.createProject({ repoPath: repo })
+    const nb = await store.create({ title: 'Pay', projectId: project.id, brief: 'Pay with Apple Pay.' })
+    await store.saveTriage(nb.id, assessment)
+    expect(await store.issues(nb.id)).toMatchObject([{ file: 'issues/01-limits.md', status: 'open', blocking: true, question: 'Max amount?' }])
+    const issue = await store.answerIssue(nb.id, 'issues/01-limits.md', '1000 EUR')
+    expect(issue).toMatchObject({ status: 'resolved', answer: '1000 EUR' })
+    expect((await store.require(nb.id)).docMarkdown).toContain('- [Limits](issues/01-limits.md): 1000 EUR')
+    expect((await store.triage(nb.id)).stale).toBe(false)
+  })
+
   it('needs a project', async () => {
     const nb = await store.create({ title: 'Loose' })
+    expect(await store.issues(nb.id)).toEqual([])
+    await expect(store.answerIssue(nb.id, 'issues/01-x.md', 'a')).rejects.toMatchObject({ status: 400 })
     await expect(store.triageInput(nb.id)).rejects.toMatchObject({ status: 400 })
     expect(await store.triage(nb.id)).toEqual({ stale: false })
   })

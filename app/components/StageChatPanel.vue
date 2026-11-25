@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { ContextChip, StageChatMessage } from '#shared/types/stage-chat'
+import type { ContextChip, StageAnswer, StageChatMessage } from '#shared/types/stage-chat'
+import type { PlanIssue } from '#shared/types/issue'
 import { parseAssistantReply } from '#shared/utils/stage-edits'
 
 export interface ProposalView {
@@ -20,6 +21,12 @@ const props = defineProps<{
   /** Fingerprint of the stage version in the editor; proposals made against another version are outdated. */
   fingerprint?: string
   proposals: Record<string, ProposalView>
+  /** Open grilling questions for this stage (only the first stage gets them). */
+  openQuestions?: PlanIssue[]
+  /** Every ticket by file, to show which recorded answers are already saved. */
+  issues?: Map<string, PlanIssue>
+  /** Ticket file whose answer is being saved. */
+  recording?: string
 }>()
 
 const emit = defineEmits<{
@@ -30,10 +37,23 @@ const emit = defineEmits<{
   show: [StageChatMessage]
   accept: [StageChatMessage]
   reject: [StageChatMessage]
+  recordAnswer: [StageAnswer]
 }>()
 
 const selection = defineModel<string | undefined>('selection')
 const input = ref('')
+
+const GRILL_PROMPT = 'Go through the open questions with me, one at a time.'
+const NEXT_PROMPT = 'Ask me the next open question.'
+const blockingCount = computed(() => props.openQuestions?.filter(q => q.blocking).length ?? 0)
+
+/** `saved` when the ticket already holds this exact answer. */
+function answerState(answer: StageAnswer) {
+  const issue = props.issues?.get(answer.issue)
+  if (!issue) return 'missing'
+  if (props.recording === answer.issue) return 'saving'
+  return issue.status === 'resolved' && issue.answer?.trim() === answer.answer.trim() ? 'saved' : 'unsaved'
+}
 
 const QUICK_PROMPTS = [
   'Fill in the empty sections from the Brief, the sources and the earlier stages.',
@@ -66,6 +86,7 @@ const chipIcon: Record<ContextChip['kind'], string> = {
   stage: 'i-lucide-file-pen',
   sources: 'i-lucide-library',
   selection: 'i-lucide-text-select',
+  questions: 'i-lucide-message-circle-question',
   downstream: 'i-lucide-lock'
 }
 
@@ -110,6 +131,26 @@ function proposalState(message: StageChatMessage) {
     </div>
 
     <div
+      v-if="openQuestions?.length"
+      class="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/5 px-2 py-1.5 text-xs"
+      data-grilling
+    >
+      <UIcon
+        name="i-lucide-message-circle-question"
+        class="size-4 shrink-0 text-warning"
+      />
+      <span class="flex-1">
+        {{ openQuestions.length }} open question{{ openQuestions.length === 1 ? '' : 's' }}<template v-if="blockingCount">, {{ blockingCount }} blocking</template>
+      </span>
+      <UButton
+        :label="messages.length ? 'Next question' : 'Start'"
+        size="xs"
+        :disabled="sending || !!disabledReason"
+        @click="submit(messages.length ? NEXT_PROMPT : GRILL_PROMPT)"
+      />
+    </div>
+
+    <div
       ref="scroller"
       class="min-h-0 flex-1 space-y-3 overflow-y-auto"
     >
@@ -120,6 +161,15 @@ function proposalState(message: StageChatMessage) {
         <p class="text-sm text-muted">
           Ask about this stage or have the AI draft it. Proposed changes appear in the document as suggestions you accept or reject.
         </p>
+        <UButton
+          v-if="openQuestions?.length"
+          :label="GRILL_PROMPT"
+          size="sm"
+          block
+          class="justify-start text-left whitespace-normal"
+          :disabled="!!disabledReason"
+          @click="submit(GRILL_PROMPT)"
+        />
         <UButton
           v-for="prompt in QUICK_PROMPTS"
           :key="prompt"
@@ -163,6 +213,43 @@ function proposalState(message: StageChatMessage) {
           >
             {{ parsed.get(message.id)?.text }}
           </p>
+          <div
+            v-for="answer in parsed.get(message.id)?.answers"
+            :key="answer.issue"
+            class="space-y-1 rounded-lg border border-default p-2"
+            data-answer
+          >
+            <div class="flex items-center gap-2">
+              <UIcon
+                name="i-lucide-message-square-reply"
+                class="size-4 shrink-0 text-muted"
+              />
+              <span class="flex-1 truncate text-xs font-medium">{{ issues?.get(answer.issue)?.title ?? answer.issue }}</span>
+              <UBadge
+                v-if="answerState(answer) === 'saved'"
+                label="Recorded"
+                icon="i-lucide-check"
+                color="success"
+                variant="subtle"
+                size="sm"
+              />
+              <UButton
+                v-else-if="answerState(answer) !== 'missing'"
+                icon="i-lucide-save"
+                :label="issues?.get(answer.issue)?.status === 'resolved' ? 'Replace answer' : 'Record answer'"
+                size="xs"
+                :loading="answerState(answer) === 'saving'"
+                @click="emit('recordAnswer', answer)"
+              />
+              <span
+                v-else
+                class="text-xs text-dimmed"
+              >ticket not found</span>
+            </div>
+            <p class="whitespace-pre-wrap text-xs text-muted">
+              {{ answer.answer }}
+            </p>
+          </div>
           <div
             v-if="parsed.get(message.id)?.edits.length"
             class="rounded-lg border border-default p-2"
@@ -229,7 +316,7 @@ function proposalState(message: StageChatMessage) {
             name="i-lucide-loader"
             class="size-3 animate-spin"
           />
-          {{ live?.pending || live?.edits.length ? 'Drafting changes…' : 'Thinking…' }}
+          {{ live?.pending || live?.edits.length || live?.answers.length ? 'Drafting changes…' : 'Thinking…' }}
         </p>
       </div>
     </div>

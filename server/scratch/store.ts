@@ -6,7 +6,7 @@ import type { RiskLevel, StageApproval, StageKey, StageRecord } from '../../shar
 import type { TriageRecord, TriageResult } from '../../shared/types/triage'
 import { isRiskLevel, isStageKey } from '../../shared/utils/stages'
 import { stageFingerprint, triageInputFingerprint } from './fingerprint'
-import { ISSUE_FILE, parseIssue, planTriageIssues, type IssueInfo } from './issues'
+import { addDecision, ISSUE_FILE, ISSUE_PATH, parseIssue, planTriageIssues, resolveIssueText, type IssueInfo } from './issues'
 import {
   docBody,
   docTitle,
@@ -323,6 +323,28 @@ export async function writeTriage(
       ?? { version: 1 as const, id: id ?? randomUUID(), risk: 'normal' as const, createdAt: now.toISOString(), approvals: {} }
     await writeInside(dir, STATE_FILE, `${JSON.stringify({ ...state, triage: record }, null, 2)}\n`)
     return record
+  })
+}
+
+/**
+ * Resolves a ticket: the answer under `## Answer`, `Status: resolved`, and its gist indexed in the
+ * map's "Decisions so far" (a section the triage fingerprint ignores, so triage does not go stale).
+ */
+export async function answerIssue(repoPath: string, slug: string, file: string, answer: string): Promise<IssueInfo> {
+  if (!ISSUE_PATH.test(file)) throw new ScratchError(`Not a ticket file: ${file}`)
+  if (!answer.trim()) throw new ScratchError('The answer is empty')
+  const dir = await featurePath(repoPath, slug)
+  return withLock(dir, async () => {
+    const current = await readInside(dir, file)
+    if (!current) throw new ScratchError(`${file} not found`, 404)
+    const text = resolveIssueText(current.text, answer)
+    const issue = parseIssue(file, text)
+    await writeInside(dir, file, text)
+
+    const map = (await readDoc(dir, MAP_FILE))?.doc
+      ?? { headLines: [`# Map: ${slug}`, '', 'Label: wayfinder:map'], gap: '\n', body: '' }
+    await writeInside(dir, MAP_FILE, serializeScratchDoc(setDocBody(map, addDecision(docBody(map), issue, answer))))
+    return issue
   })
 }
 

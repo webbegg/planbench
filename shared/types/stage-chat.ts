@@ -11,7 +11,7 @@ export interface StageChatMessage {
   baseFingerprint?: string
 }
 
-export type ContextChipKind = 'brief' | 'upstream' | 'stage' | 'sources' | 'selection' | 'downstream'
+export type ContextChipKind = 'brief' | 'upstream' | 'stage' | 'sources' | 'selection' | 'questions' | 'downstream'
 
 /** One piece of context the chat sends (or deliberately withholds) for a stage. */
 export interface ContextChip {
@@ -26,6 +26,13 @@ export interface ContextChip {
 export interface StageChatResponse {
   messages: StageChatMessage[]
   chips: ContextChip[]
+}
+
+/** An answer to a ticket the model recorded while grilling; the user records it (or not). */
+export interface StageAnswer {
+  /** Ticket path relative to the feature folder (`issues/01-limits.md`). */
+  issue: string
+  answer: string
 }
 
 /** A proposed change to the stage markdown: replace the exact `find` text; empty `find` appends. */
