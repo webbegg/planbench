@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createToolPolicy } from '../../server/intent/agent-policy'
+import { createToolPolicy } from '../../server/agents/agent-policy'
 
 let repo: string
 let outside: string

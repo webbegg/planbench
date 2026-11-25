@@ -1,4 +1,4 @@
-import { jobView, useTriageJobs } from '../../../../intent/jobs'
+import { jobView, useTriageJobs } from '../../../../agents/jobs'
 
 /** The stored assessment (`stale` when the intake changed since) plus the latest run; `?after=<n>` pages its events. */
 export default defineEventHandler(async (event) => {

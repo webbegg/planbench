@@ -8,7 +8,7 @@ import { CellSelection } from '@tiptap/pm/tables'
 import { CodeBlockShiki } from 'tiptap-extension-code-block-shiki'
 
 // The notebook is stored as TipTap JSON (lossless for custom nodes). The Markdown
-// extension is still registered so AI features and the intent export can serialize to markdown.
+// extension is still registered so AI features and saving can serialize to markdown.
 const model = defineModel<JSONContent | undefined>()
 
 const props = defineProps<{

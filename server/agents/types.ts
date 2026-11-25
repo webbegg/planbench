@@ -1,11 +1,11 @@
 import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 
-export type IntentEventKind = 'status' | 'text' | 'tool' | 'denied' | 'result' | 'error'
+export type AgentEventKind = 'status' | 'text' | 'tool' | 'denied' | 'result' | 'error'
 
 /** One line of an agent run's log (triage), as polled by the UI. */
-export interface IntentEvent {
+export interface AgentEvent {
   at: string
-  kind: IntentEventKind
+  kind: AgentEventKind
   text: string
 }
 

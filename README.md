@@ -66,7 +66,7 @@ Map: [map](../map.md)
 
 ### Agent tool policy
 
-The triage agent and the repo-aware chat read your real repository, so every tool call goes through a policy (`server/intent/agent-policy.ts`). It is enforced both as `canUseTool` and as a `PreToolUse` hook, so permission rules in the repo's `.claude/settings.json` cannot pre-approve anything it denies.
+The triage agent and the repo-aware chat read your real repository, so every tool call goes through a policy (`server/agents/agent-policy.ts`). It is enforced both as `canUseTool` and as a `PreToolUse` hook, so permission rules in the repo's `.claude/settings.json` cannot pre-approve anything it denies.
 
 | Tools | Rule |
 |---|---|

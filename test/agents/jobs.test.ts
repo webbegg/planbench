@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createJobRegistry, JobConflictError, jobView, type JobRunner } from '../../server/intent/jobs'
+import { createJobRegistry, JobConflictError, jobView, type JobRunner } from '../../server/agents/jobs'
 
 function deferred<T = void>() {
   let resolve!: (v: T) => void

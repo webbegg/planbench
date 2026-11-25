@@ -1,7 +1,7 @@
 import { anthropic } from '@ai-sdk/anthropic'
 import { resolveAiAuth } from '../ai/auth'
 import { createClaudeCodeModel } from '../ai/claude-code-model'
-import type { QueryFn } from '../intent/types'
+import type { QueryFn } from '../agents/types'
 
 // `api-key`: the Anthropic provider reads ANTHROPIC_API_KEY (the Claude Agent SDK uses the same key).
 // `claude-code`: the unmodified Claude Code binary authenticates with its own login; this app never reads it.

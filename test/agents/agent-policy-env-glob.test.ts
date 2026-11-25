@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { createToolPolicy } from '../../server/intent/agent-policy'
+import { createToolPolicy } from '../../server/agents/agent-policy'
 
 // Regression for verify recheck B2-a/B2-b: rg's --glob overrides --type and .gitignore, and `*.X` matches `.env.X`
 const repo = mkdtempSync(join(tmpdir(), 'policy-env-'))
