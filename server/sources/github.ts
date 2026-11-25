@@ -59,7 +59,7 @@ function client(ctx: SourceContext) {
     const headers: Record<string, string> = {
       'Accept': accept,
       'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'artifactos'
+      'User-Agent': 'planbench'
     }
     if (ctx.config.githubToken) headers.Authorization = `Bearer ${ctx.config.githubToken}`
     let res: Response

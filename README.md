@@ -1,4 +1,4 @@
-# artifactos
+# planbench
 
 A Notion-like notebook to plan a feature in a repository: collect its resources (notes, URLs/PDFs, GitHub, Jira), triage it against the code, write the research, spec, design and plan stages, and split the approved plan into task tickets a coding agent works through. Everything lives in the repo's `.scratch/<slug>/` folder, in the [mattpocock/skills](https://github.com/mattpocock/skills) local-tracker layout.
 
@@ -88,10 +88,12 @@ It reads two sources:
 
 ## Security model (local-first)
 
-artifactos is a single-user app that runs on your machine. It reads your tokens and writes files into the repos you point it at.
+Notebooks and projects are saved in `.data/planbench/`. A folder from before the rename (`.data/artifactos/`) is moved there the first time the server starts, unless `.data/planbench/` already has data.
+
+planbench is a single-user app that runs on your machine. It reads your tokens and writes files into the repos you point it at.
 
 - Every request must use a loopback `Host` (`localhost`, `127.0.0.1`, `[::1]`), which blocks DNS rebinding. Add more with `NUXT_ALLOWED_HOSTS=a,b`.
-- Mutating requests must carry the `x-artifactos-request: 1` header and a same-host `Origin`. This is the CSRF guard.
+- Mutating requests must carry the `x-planbench-request: 1` header and a same-host `Origin`. This is the CSRF guard.
 - The production server listens on every interface unless you bind it, so run it on loopback only:
 
 ```bash

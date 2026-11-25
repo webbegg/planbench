@@ -24,7 +24,7 @@ export default defineNuxtConfig({
     progress: {
       brigadevRoot: ''
     },
-    // Where "Clone from URL" puts repositories (NUXT_PROJECTS_CLONE_ROOT); empty = ~/.artifactos/repos
+    // Where "Clone from URL" puts repositories (NUXT_PROJECTS_CLONE_ROOT); empty = ~/.planbench/repos
     projects: {
       cloneRoot: '',
       // Folder autocomplete in Add project (NUXT_PROJECTS_BROWSE): auto = only when NUXT_ALLOWED_HOSTS is empty | on | off
@@ -60,7 +60,7 @@ export default defineNuxtConfig({
   nitro: {
     storage: {
       // Local-first persistence for notebooks and source snapshots
-      artifactos: { driver: 'fs', base: './.data/artifactos' }
+      planbench: { driver: 'fs', base: './.data/planbench' }
     }
   },
 

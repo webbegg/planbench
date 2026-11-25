@@ -48,13 +48,13 @@ describe('notebooks', () => {
   })
 
   it('accepts an existing absolute directory as repoPath', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'artifactos-'))
+    const dir = await mkdtemp(join(tmpdir(), 'planbench-'))
     const nb = await store.create({ title: 'Repo', repoPath: dir })
     expect(nb.repoPath).toBe(dir)
   })
 
   it('rejects relative, missing, or non-directory repo paths', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'artifactos-'))
+    const dir = await mkdtemp(join(tmpdir(), 'planbench-'))
     const file = join(dir, 'file.txt')
     await writeFile(file, 'x')
     for (const repoPath of ['relative/path', join(dir, 'missing'), file]) {
@@ -70,7 +70,7 @@ describe('notebooks', () => {
 
 describe('progressDoc', () => {
   async function setup() {
-    const base = await mkdtemp(join(tmpdir(), 'artifactos-progress-'))
+    const base = await mkdtemp(join(tmpdir(), 'planbench-progress-'))
     const root = join(base, '.brigadev')
     await mkdir(join(root, 'proj', 'tasks'), { recursive: true })
     const doc = join(root, 'proj', 'tasks', 'feature.md')

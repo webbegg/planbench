@@ -28,7 +28,7 @@ describe.skipIf(!hasGit)('recentCommits', () => {
   let repo: string
 
   beforeAll(async () => {
-    repo = await mkdtemp(join(tmpdir(), 'artifactos-git-'))
+    repo = await mkdtemp(join(tmpdir(), 'planbench-git-'))
     const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { env, stdio: 'ignore' })
     git('init', '-q')
     const subjects = ['chore: setup', 'feat: T1 add button', 'fix: T12 and T3 | edge', 'docs: mention T30x and ST3']
@@ -59,7 +59,7 @@ describe.skipIf(!hasGit)('recentCommits', () => {
   })
 
   it('returns [] outside a git repository', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'artifactos-nogit-'))
+    const dir = await mkdtemp(join(tmpdir(), 'planbench-nogit-'))
     expect(await recentCommits(dir, { taskIds: [] })).toEqual([])
   })
 })

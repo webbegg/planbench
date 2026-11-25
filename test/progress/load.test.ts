@@ -7,7 +7,7 @@ import { loadProgress, ticketTasks } from '../../server/progress/load'
 import { parseIssue } from '../../server/scratch/issues'
 
 async function setup() {
-  const base = await mkdtemp(join(tmpdir(), 'artifactos-load-'))
+  const base = await mkdtemp(join(tmpdir(), 'planbench-load-'))
   const repo = join(base, 'repo')
   const root = join(base, '.brigadev')
   await mkdir(join(repo, '.scratch', 'feature', 'issues'), { recursive: true })
