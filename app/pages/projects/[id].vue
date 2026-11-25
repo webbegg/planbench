@@ -46,14 +46,15 @@ async function createPlan() {
       if (!form.title.trim()) await api<Notebook>(`/api/notebooks/${nb.id}`, { method: 'PATCH', body: { title: source.title } })
     }
     open.value = false
-    await navigateTo(`/notebooks/${nb.id}`)
+    // A new plan opens on triage, which starts by itself when AI is on
+    await navigateTo(`/notebooks/${nb.id}?triage=auto`)
   } catch (err) {
     toast.add({
       title: nb ? 'Plan created, but the ticket could not be added' : 'Could not create the plan',
       description: errorMessage(err),
       color: 'error'
     })
-    if (nb) await navigateTo(`/notebooks/${nb.id}`)
+    if (nb) await navigateTo(`/notebooks/${nb.id}?triage=auto`)
   } finally {
     creating.value = false
   }

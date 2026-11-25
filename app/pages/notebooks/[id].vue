@@ -287,10 +287,17 @@ const triage = useTriage(id, async () => {
   await Promise.all([reloadBrief(), questions.load()])
   await chat.load()
 })
-onMounted(() => {
+onMounted(async () => {
   if (!notebook.value?.projectId) return
-  triage.load()
   questions.load()
+  const autoTriage = route.query.triage === 'auto'
+  if (autoTriage) {
+    // Just created: open on triage (the checklist when AI is off) and run it once
+    active.value = 'triage'
+    await navigateTo({ query: { ...route.query, triage: undefined } }, { replace: true })
+  }
+  await triage.load()
+  if (autoTriage && aiStatus.value && aiStatus.value.auth !== 'none' && !triage.view.value.triage && !triage.running.value) await runTriage()
 })
 
 // --- Grilling: the first stage's chat works through the open tickets ---
