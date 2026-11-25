@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  keepCommentLines,
   docBody,
   docTitle,
   featureDir,
@@ -137,5 +138,32 @@ describe('feature paths', () => {
     expect(featureDir('/repo', 'pay')).toBe('/repo/.scratch/pay')
     expect(() => featureDir('relative', 'pay')).toThrow()
     expect(() => featureDir('/repo', '../etc')).toThrow()
+  })
+})
+
+describe('keepCommentLines (the editor drops <!-- --> lines)', () => {
+  const before = [
+    '<!-- top note -->', '',
+    '## Destination', '', 'Ship.', '',
+    '## Decisions so far', '', '<!-- one line per resolved ticket -->', '', '- [A](issues/01-a.md): yes', '',
+    '## Gone', '', '<!-- under a removed heading -->', ''
+  ].join('\n')
+
+  it('puts each dropped comment back under its heading, and drops comments of removed sections', () => {
+    const edited = '## Destination\n\nShip it now.\n\n## Decisions so far\n\n- [A](issues/01-a.md): yes\n'
+    expect(keepCommentLines(before, edited)).toBe([
+      '<!-- top note -->', '',
+      '## Destination', '', 'Ship it now.', '',
+      '## Decisions so far', '', '<!-- one line per resolved ticket -->', '', '- [A](issues/01-a.md): yes', ''
+    ].join('\n'))
+  })
+
+  it('leaves text that still has its comments, or never had any, unchanged', () => {
+    expect(keepCommentLines(before, before)).toBe(before)
+    expect(keepCommentLines('## A\n\nx\n', '## A\n\ny\n')).toBe('## A\n\ny\n')
+  })
+
+  it('keeps multi-line comments whole', () => {
+    expect(keepCommentLines('## A\n\n<!--\nguide\n-->\n\nx\n', '## A\n\ny\n')).toBe('## A\n\n<!--\nguide\n-->\n\ny\n')
   })
 })

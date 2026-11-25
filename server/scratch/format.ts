@@ -127,6 +127,54 @@ export function setSection(body: string, heading: string, content: string): stri
   return lines.join('\n')
 }
 
+const HEADING_LINE = /^#{1,6}\s+\S/
+
+/** Whole-line `<!-- -->` blocks with the heading line above them (undefined at the top). */
+function commentBlocks(body: string) {
+  const lines = body.split('\n')
+  const blocks: { anchor?: string, lines: string[] }[] = []
+  let anchor: string | undefined
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!.trim()
+    if (HEADING_LINE.test(line)) anchor = line
+    if (!line.startsWith('<!--')) continue
+    let end = i
+    while (end < lines.length && !lines[end]!.trimEnd().endsWith('-->')) end++
+    if (end === lines.length) break
+    blocks.push({ anchor, lines: lines.slice(i, end + 1) })
+    i = end
+  }
+  return blocks
+}
+
+/**
+ * The rich-text editor drops HTML comments, so a save would delete guidance comments such as the
+ * one under "Decisions so far". Puts back each comment line of `previous` that `next` lacks, under
+ * the same heading; comments whose heading was removed stay removed.
+ */
+export function keepCommentLines(previous: string, next: string): string {
+  const missing = commentBlocks(previous).filter(block => !next.includes(block.lines.join('\n')))
+  if (!missing.length) return next
+  const lines = next.split('\n')
+  const byAnchor = new Map<string | undefined, string[][]>()
+  for (const block of missing) byAnchor.set(block.anchor, [...(byAnchor.get(block.anchor) ?? []), block.lines])
+  // Bottom-up, so earlier insert positions stay valid
+  const inserts = [...byAnchor.entries()]
+    .map(([anchor, blocks]) => ({ at: anchor === undefined ? -1 : lines.findIndex(l => l.trim() === anchor), anchor, blocks }))
+    .filter(i => i.anchor === undefined || i.at >= 0)
+    .sort((a, b) => b.at - a.at)
+  for (const { at, blocks } of inserts) {
+    const comment = blocks.flatMap((b, i) => (i ? ['', ...b] : b))
+    if (at < 0) {
+      lines.splice(0, 0, ...comment, '')
+      continue
+    }
+    const followedByBlank = (lines[at + 1] ?? '').trim() === ''
+    lines.splice(at + 1, 0, '', ...comment, ...(followedByBlank ? [] : ['']))
+  }
+  return lines.join('\n')
+}
+
 const SOURCE_TYPES: SourceType[] = ['note', 'url', 'pdf', 'github', 'jira']
 const oneLine = (value: string) => value.replace(/\s+/g, ' ').trim()
 

@@ -13,6 +13,7 @@ import {
   docTitle,
   featureDir,
   isFeatureSlug,
+  keepCommentLines,
   setSection,
   parseScratchDoc,
   parseSourceFile,
@@ -393,7 +394,7 @@ async function writeDocBody(repoPath: string, slug: string, rel: string, head: (
       const [map, spec] = await Promise.all([readDoc(dir, MAP_FILE), readDoc(dir, 'spec.md')])
       doc = { headLines: head(titleOf(map?.doc, spec?.doc, slug)), gap: '\n', body: '' }
     }
-    const next = setDocBody(doc, markdown)
+    const next = setDocBody(doc, existing ? keepCommentLines(docBody(existing.doc), markdown) : markdown)
     await writeInside(dir, rel, serializeScratchDoc(next))
     return { markdown: docBody(next), fingerprint: stageFingerprint(docBody(next)), updatedAt: new Date().toISOString() }
   })

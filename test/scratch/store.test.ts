@@ -41,6 +41,18 @@ describe('features', () => {
     await expect(createFeature(repo, { slug: 'apple-pay', id: 'x', title: 'x', risk: 'low' })).rejects.toMatchObject({ status: 409 })
   })
 
+  it('keeps the map\'s guidance comment when the Brief editor saves without it', async () => {
+    await createFeature(repo, { slug: 'g', id: 'nb', title: 'G', risk: 'normal', brief: 'Ship.' })
+    const comment = '<!-- one line per resolved ticket: [title](issues/NN-slug.md): gist -->'
+    expect(await read('g', 'map.md')).toContain(comment)
+    const fromEditor = (await readFeature(repo, 'g')).brief.markdown.replace(`${comment}\n\n`, '').replace('Ship.', 'Ship now.')
+    expect(fromEditor).not.toContain('<!--')
+    await writeBrief(repo, 'g', fromEditor)
+    const map = await read('g', 'map.md')
+    expect(map).toContain('Ship now.')
+    expect(map).toContain(`## Decisions so far\n\n${comment}\n`)
+  })
+
   it('reads the brief as the map body and fingerprints it', async () => {
     await createFeature(repo, { slug: 'f', id: 'nb', title: 'F', risk: 'normal' })
     await writeBrief(repo, 'f', '## Destination\n\nShip.\n\n## Notes\n\n- n')

@@ -12,6 +12,8 @@ export function useStageChat(notebookId: string, stage: Ref<StageKey | undefined
   const loading = ref(false)
   const sending = ref(false)
   const draft = ref('')
+  /** Repository lookups of the reply being written ("Read src/pay.ts"), oldest first. */
+  const activity = ref<string[]>([])
   let controller: AbortController | undefined
 
   const url = (key: StageKey) => `/api/notebooks/${notebookId}/stages/${key}/chat`
@@ -50,6 +52,7 @@ export function useStageChat(notebookId: string, stage: Ref<StageKey | undefined
     if (!key || sending.value) return
     sending.value = true
     draft.value = ''
+    activity.value = []
     controller = new AbortController()
     messages.value.push({ id: `local-${messages.value.length}`, role: 'user', content: message, at: new Date().toISOString(), ...(selection && { selection }) })
     try {
@@ -64,10 +67,20 @@ export function useStageChat(notebookId: string, stage: Ref<StageKey | undefined
         throw new Error(data?.message || `Chat failed (${res.status})`)
       }
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+      // The repo-aware chat sends event lines (lookups, then the reply); plain chat streams text
+      const decode = res.headers.get(CHAT_EVENTS_HEADER) ? createChatEventDecoder() : undefined
       for (;;) {
         const { value, done } = await reader.read()
         if (done) break
-        draft.value += value
+        if (!decode) {
+          draft.value += value
+          continue
+        }
+        for (const event of decode(value)) {
+          if (event.type === 'tool') activity.value = [...activity.value, event.text]
+          else if (event.type === 'text') draft.value = event.text
+          else throw new Error(event.message)
+        }
       }
       // The server persists both turns; reload to get their ids and the base fingerprint
       const fresh = await api<StageChatResponse>(url(key), { query: { readRepo: readRepo.value ? '1' : '0' } })
@@ -82,6 +95,7 @@ export function useStageChat(notebookId: string, stage: Ref<StageKey | undefined
     } finally {
       sending.value = false
       draft.value = ''
+      activity.value = []
       controller = undefined
     }
   }
@@ -100,5 +114,5 @@ export function useStageChat(notebookId: string, stage: Ref<StageKey | undefined
     }
   }
 
-  return { messages, chips, loading, sending, draft, load, send, stop, clear }
+  return { messages, chips, loading, sending, draft, activity, load, send, stop, clear }
 }

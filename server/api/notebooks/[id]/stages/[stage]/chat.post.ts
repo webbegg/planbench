@@ -1,7 +1,8 @@
 import { createTextStreamResponse } from 'ai'
 import { z } from 'zod'
 import { STAGE_INFO } from '../../../../../../shared/utils/stages'
-import { runRepoChat } from '../../../../../ai/repo-chat'
+import { repoChatEventStream, runRepoChat } from '../../../../../ai/repo-chat'
+import { CHAT_EVENTS_HEADER } from '../../../../../../shared/utils/chat-events'
 import { buildStageChatContext, runStageChat, toModelMessages } from '../../../../../ai/stage-chat'
 
 const body = z.object({
@@ -10,17 +11,6 @@ const body = z.object({
   /** Project notebooks: answer through a read-only agent that can look things up in the repo (default). */
   readRepo: z.boolean().optional()
 })
-
-function singleChunk(text: string) {
-  return createTextStreamResponse({
-    stream: new ReadableStream<string>({
-      start(controller) {
-        controller.enqueue(text)
-        controller.close()
-      }
-    })
-  })
-}
 
 /**
  * One chat turn: persists the user message, streams the raw assistant reply (which may carry
@@ -72,17 +62,19 @@ export default defineEventHandler(async (event) => {
     event.node.res.once('close', () => {
       if (!event.node.res.writableEnded) abort.abort()
     })
-    const text = await runRepoChat({
+    const query = (await import('@anthropic-ai/claude-agent-sdk')).query
+    const stream = repoChatEventStream(onTool => runRepoChat({
       repoPath: repo.repoPath,
       model: useRuntimeConfig().ai.model,
       system,
       messages,
-      query: (await import('@anthropic-ai/claude-agent-sdk')).query,
+      query,
       claudeCodePath: claudeCodePath(),
-      abortSignal: abort.signal
-    })
-    await onFinish(text)
-    return singleChunk(text)
+      abortSignal: abort.signal,
+      onTool
+    }), onFinish)
+    // Lookups are sent as they happen; the reply comes whole once the agent is done
+    return createTextStreamResponse({ stream, headers: { [CHAT_EVENTS_HEADER]: '1', 'cache-control': 'no-store' } })
   }
 
   return runStageChat({

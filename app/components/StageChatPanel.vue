@@ -15,6 +15,8 @@ const props = defineProps<{
   chips: ContextChip[]
   /** Streaming raw assistant reply. */
   draft: string
+  /** Repository lookups of the reply being written, oldest first. */
+  activity?: string[]
   sending: boolean
   /** Why the chat cannot be used right now, if it cannot. */
   disabledReason?: string
@@ -96,7 +98,7 @@ const chipIcon: Record<ContextChip['kind'], string> = {
 }
 
 const scroller = useTemplateRef('scroller')
-watch(() => [props.messages.length, props.draft.length], () => nextTick(() => {
+watch(() => [props.messages.length, props.draft.length, props.activity?.length], () => nextTick(() => {
   scroller.value?.scrollTo({ top: scroller.value.scrollHeight })
 }))
 
@@ -212,12 +214,10 @@ function proposalState(message: StageChatMessage) {
           v-else
           class="space-y-2 text-sm"
         >
-          <p
+          <ChatMarkdown
             v-if="parsed.get(message.id)?.text"
-            class="whitespace-pre-wrap"
-          >
-            {{ parsed.get(message.id)?.text }}
-          </p>
+            :text="parsed.get(message.id)!.text"
+          />
           <div
             v-for="answer in parsed.get(message.id)?.answers"
             :key="answer.issue"
@@ -310,18 +310,39 @@ function proposalState(message: StageChatMessage) {
         v-if="sending"
         class="mr-2 space-y-2 text-sm"
       >
-        <p
+        <ChatMarkdown
           v-if="live?.text"
-          class="whitespace-pre-wrap"
+          :text="live.text"
+        />
+        <ul
+          v-if="activity?.length && !live?.text"
+          class="space-y-0.5 text-xs text-dimmed"
+          data-chat-activity
         >
-          {{ live.text }}
-        </p>
+          <li
+            v-if="activity.length > 4"
+            class="pl-5"
+          >
+            {{ activity.length - 4 }} earlier lookup{{ activity.length - 4 === 1 ? '' : 's' }}
+          </li>
+          <li
+            v-for="(step, i) in activity.slice(-4)"
+            :key="activity.length - 4 + i"
+            class="flex items-center gap-1.5 truncate"
+          >
+            <UIcon
+              name="i-lucide-file-search"
+              class="size-3.5 shrink-0"
+            />
+            <span class="truncate">{{ step }}</span>
+          </li>
+        </ul>
         <p class="flex items-center gap-2 text-xs text-muted">
           <UIcon
             name="i-lucide-loader"
             class="size-3 animate-spin"
           />
-          {{ live?.pending || live?.edits.length || live?.answers.length ? 'Drafting changes…' : repoName && readRepo ? 'Reading the repository and thinking…' : 'Thinking…' }}
+          {{ live?.pending || live?.edits.length || live?.answers.length ? 'Drafting changes…' : repoName && readRepo ? (activity?.length ? 'Reading the repository…' : 'Reading the repository and thinking…') : 'Thinking…' }}
         </p>
       </div>
     </div>
