@@ -201,3 +201,41 @@ describe('sources', () => {
     await expect(store.addSource('nope', { type: 'note', title: 't', markdown: '', meta: {} })).rejects.toThrow('Notebook not found')
   })
 })
+
+describe('stage chat threads', () => {
+  const msg = (n: number, role: 'user' | 'assistant' = 'user') => ({ id: `m${n}`, role, content: `c${n}`, at: '2026-11-13T00:00:00.000Z' })
+
+  it('appends in order per notebook and stage, and clears one thread', async () => {
+    const nb = await store.create({ title: 'Chat' })
+    expect(await store.chatMessages(nb.id, 'spec')).toEqual([])
+    await store.appendChatMessage(nb.id, 'spec', msg(1))
+    expect((await store.appendChatMessage(nb.id, 'spec', msg(2, 'assistant'))).map(m => m.id)).toEqual(['m1', 'm2'])
+    await store.appendChatMessage(nb.id, 'design', msg(3))
+
+    await store.clearChat(nb.id, 'spec')
+    expect(await store.chatMessages(nb.id, 'spec')).toEqual([])
+    expect((await store.chatMessages(nb.id, 'design')).map(m => m.id)).toEqual(['m3'])
+  })
+
+  it('keeps the newest 200 messages', async () => {
+    const nb = await store.create({ title: 'Long chat' })
+    for (let i = 0; i < 205; i++) await store.appendChatMessage(nb.id, 'spec', msg(i))
+    const messages = await store.chatMessages(nb.id, 'spec')
+    expect(messages).toHaveLength(200)
+    expect(messages[0]!.id).toBe('m5')
+    expect(messages.at(-1)!.id).toBe('m204')
+  })
+
+  it('removes the threads with the notebook', async () => {
+    const nb = await store.create({ title: 'Gone' })
+    const other = await store.create({ title: 'Stays' })
+    await store.appendChatMessage(nb.id, 'spec', msg(1))
+    await store.appendChatMessage(nb.id, 'research', msg(2))
+    await store.appendChatMessage(other.id, 'spec', msg(3))
+
+    await store.remove(nb.id)
+    expect(await store.chatMessages(nb.id, 'spec')).toEqual([])
+    expect(await store.chatMessages(nb.id, 'research')).toEqual([])
+    expect(await store.chatMessages(other.id, 'spec')).toHaveLength(1)
+  })
+})

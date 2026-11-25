@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import type { EditorCustomHandlers, EditorSuggestionMenuItem, TabsItem } from '@nuxt/ui'
+import { Extension } from '@tiptap/core'
 import type { Editor, JSONContent } from '@tiptap/core'
 import { useDebounceFn } from '@vueuse/core'
 import type { Source } from '#shared/types/notebook'
 import type { RiskLevel, StageKey } from '#shared/types/stages'
-import { RISK_LEVELS } from '#shared/utils/stages'
+import type { StageChatMessage } from '#shared/types/stage-chat'
+import { parseAssistantReply } from '#shared/utils/stage-edits'
+import { RISK_LEVELS, STAGE_INFO } from '#shared/utils/stages'
 import { STAGE_TEMPLATES } from '#shared/utils/stage-templates'
 import type { StageTab } from '~/components/StageRail.vue'
+import type { ProposalView } from '~/components/StageChatPanel.vue'
+import { acceptTr, buildSuggestions, rejectTr, setSuggestionsTr, Suggestions } from '~/components/editor/suggestions/SuggestionsExtension'
+import type { Suggestion } from '~/components/editor/suggestions/SuggestionsExtension'
 import { ResourceNodeExtension } from '~/components/editor/ResourceNodeExtension'
 import { openQuestionsContent, resourceAttrsFor } from '~/composables/useResourceNode'
 import { SOURCES_KEY, useSources } from '~/composables/useSources'
@@ -123,8 +129,90 @@ function insertQuestions(questions: string[]) {
   editor.chain().insertContentAt(editor.state.doc.content.size, openQuestionsContent(questions)).focus('end').run()
 }
 
+// --- Side chat: context per stage, AI edits shown as inline suggestions ---
+const aiStatus = useAiStatus()
+const chatStage = computed(() => (active.value === 'brief' ? undefined : active.value))
+const chat = useStageChat(id, chatStage)
+const chatSelection = ref<string>()
+const pendingSuggestions = ref<Suggestion[]>([])
+const failedByMessage = ref<Record<string, number>>({})
+
+// A new editor instance (stage switch, lock change) starts without suggestions
+watch(editorKey, () => {
+  pendingSuggestions.value = []
+  chatSelection.value = undefined
+})
+
+const chatDisabledReason = computed(() => {
+  const state = activeState.value
+  if (!state) return 'The chat works on planning stages: pick one in the rail.'
+  if (state.locked && state.blockedBy) return `Approve ${STAGE_INFO[state.blockedBy].label} first.`
+  if (!state.record) return 'Start this stage first (from the template or blank).'
+  if (aiStatus.value?.auth === 'none') return aiStatus.value.reason || 'AI is not configured.'
+  return undefined
+})
+
+const proposals = computed(() => {
+  const out: Record<string, ProposalView> = {}
+  for (const m of chat.messages.value) {
+    if (m.role !== 'assistant') continue
+    out[m.id] = { pending: pendingSuggestions.value.filter(s => s.group === m.id).length, failed: failedByMessage.value[m.id] ?? 0 }
+  }
+  return out
+})
+
+function addSelectionToChat() {
+  const editor = getEditor()
+  if (!editor || !activeState.value) return false
+  const { from, to, empty } = editor.state.selection
+  if (empty) return false
+  const markdown = editor.markdown?.serialize(editor.state.doc.cut(from, to).toJSON()) ?? editor.state.doc.textBetween(from, to, '\n')
+  chatSelection.value = markdown.trim().slice(0, 8000)
+  asideTab.value = 'chat'
+  asideOpen.value = true
+  return true
+}
+
+const ChatShortcut = Extension.create({
+  name: 'stageChatShortcut',
+  addKeyboardShortcuts: () => ({ 'Mod-l': () => addSelectionToChat() })
+})
+
+function showProposal(message: StageChatMessage) {
+  const editor = getEditor()
+  if (!editor) return
+  const { edits } = parseAssistantReply(message.content)
+  const { suggestions, failed } = buildSuggestions(editor, edits, message.id)
+  failedByMessage.value = { ...failedByMessage.value, [message.id]: failed.length }
+  editor.view.dispatch(setSuggestionsTr(editor.state, suggestions))
+  if (!suggestions.length) {
+    toast.add({ title: 'No change could be placed', description: 'The proposed text was not found in the current document.', color: 'warning' })
+    return
+  }
+  nextTick(() => editor.view.dom.querySelector('.suggest-controls')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+}
+
+function resolveProposal(message: StageChatMessage, accept: boolean) {
+  const editor = getEditor()
+  if (!editor) return
+  const ids = pendingSuggestions.value.filter(s => s.group === message.id).map(s => s.id)
+  const tr = accept ? acceptTr(editor.state, ids) : rejectTr(editor.state, ids)
+  if (tr) editor.view.dispatch(tr)
+}
+
+async function sendChat(message: string, selection?: string) {
+  // The server answers about the saved version of the stage
+  if (!(await flushStage())) return
+  const reply = await chat.send(message, selection)
+  if (reply && parseAssistantReply(reply.content).edits.length) showProposal(reply)
+}
+
 // Pasting a lone URL snapshots it as a resource; if that fails, the URL is pasted as text
-const extensions = [ResourceNodeExtension.configure({
+const extensions = [Suggestions.configure({
+  onChange: (list) => {
+    pendingSuggestions.value = list
+  }
+}), ChatShortcut, ResourceNodeExtension.configure({
   onPasteUrl: (url, editor) => {
     toast.add({ title: 'Adding resource…', description: url, icon: 'i-lucide-loader' })
     sources.add({ url }).then((source) => {
@@ -160,11 +248,18 @@ const editorSuggestions: EditorSuggestionMenuItem[][] = [[{
 }]]
 
 const asideOpen = ref(false)
+const asideTab = ref('sources')
 const asideTabs = [
-  { label: 'Sources', icon: 'i-lucide-library', slot: 'sources' as const },
-  { label: 'Questions', icon: 'i-lucide-circle-help', slot: 'questions' as const },
-  { label: 'Progress', icon: 'i-lucide-list-checks', slot: 'progress' as const }
+  { label: 'Chat', icon: 'i-lucide-messages-square', slot: 'chat' as const, value: 'chat' },
+  { label: 'Sources', icon: 'i-lucide-library', slot: 'sources' as const, value: 'sources' },
+  { label: 'Questions', icon: 'i-lucide-circle-help', slot: 'questions' as const, value: 'questions' },
+  { label: 'Progress', icon: 'i-lucide-list-checks', slot: 'progress' as const, value: 'progress' }
 ] satisfies TabsItem[]
+
+// Stages open on their chat
+watch(active, (tab) => {
+  if (tab !== 'brief') asideTab.value = 'chat'
+})
 
 function setProgressDoc(value: string | undefined) {
   if (notebook.value) notebook.value.progressDoc = value
@@ -281,7 +376,7 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
           v-if="activeState"
           :state="activeState"
           :busy="stages.busy.value"
-          :dirty="stageDirty"
+          :dirty="stageDirty || pendingSuggestions.length > 0"
           @approve="approveStage"
           @revoke="stages.revoke(activeState.key)"
           @goto="selectStage"
@@ -319,10 +414,32 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
           />
         </div>
         <UTabs
+          v-model="asideTab"
           :items="asideTabs"
           variant="link"
           class="w-full"
+          :ui="{ leadingIcon: 'hidden', trigger: 'px-1.5' }"
         >
+          <template #chat>
+            <StageChatPanel
+              v-model:selection="chatSelection"
+              class="h-[calc(100vh-var(--ui-header-height)-6rem)] pt-3"
+              :messages="chat.messages.value"
+              :chips="chat.chips.value"
+              :draft="chat.draft.value"
+              :sending="chat.sending.value"
+              :disabled-reason="chatDisabledReason"
+              :fingerprint="activeState?.record?.fingerprint"
+              :proposals="proposals"
+              @send="sendChat"
+              @stop="chat.stop()"
+              @clear="chat.clear()"
+              @add-selection="addSelectionToChat"
+              @show="showProposal"
+              @accept="resolveProposal($event, true)"
+              @reject="resolveProposal($event, false)"
+            />
+          </template>
           <template #sources>
             <SourcesPanel
               class="pt-3"
