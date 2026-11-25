@@ -13,6 +13,9 @@ node_modules
 logs
 *.log
 
+# planbench's own plans for this repo (kept local)
+.scratch
+
 # Misc
 .DS_Store
 .fleet
