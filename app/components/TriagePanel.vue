@@ -108,6 +108,21 @@ const gapIcon = (gap: TriageGap) => gap.type === 'research' ? 'i-lucide-search' 
       </ul>
     </div>
 
+    <template v-else-if="!result && disabledReason">
+      <UAlert
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-circle-off"
+        title="Triage needs AI, which is off"
+        :description="disabledReason"
+      />
+      <DepthChecklist
+        :risk="risk"
+        :busy="busy"
+        @use-risk="emit('useRisk', $event)"
+      />
+    </template>
+
     <UEmpty
       v-else-if="!result"
       icon="i-lucide-scan-search"
