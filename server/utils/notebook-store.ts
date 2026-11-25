@@ -700,6 +700,17 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
     return onFiles(() => scratch.answerIssue(repoPath, feature.slug, file, answer))
   }
 
+  // ---- tasks (the implementation plan, split into tickets) ----
+
+  /** Writes one `Type: task` ticket per plan task; the plan (or quick plan) must be approved as it is now. */
+  async function createTasks(notebookId: string) {
+    const { files: { repoPath, feature } } = await requireFiles(notebookId, 'Task tickets live in the repository')
+    const { risk, states } = await stages(notebookId)
+    const key = risk === 'low' ? 'quick' : 'plan'
+    if (states.find(s => s.key === key)?.status !== 'approved') throw new NotebookError(`Approve the ${STAGE_INFO[key].label} first`, 409)
+    return onFiles(() => scratch.writeTaskIssues(repoPath, feature.slug, key))
+  }
+
   return {
     brigadevRoot,
     listProjects, getProject, requireProject, createProject, addLocalProject, planClone, cloneProject, removeProject, syncProject, adoptLegacyNotebooks,
@@ -708,7 +719,7 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
     chatMessages, appendChatMessage, clearChat,
     listSources, getSource, addSource, updateSource, removeSource,
     triageInput, saveTriage, triage,
-    issues, answerIssue
+    issues, answerIssue, createTasks
   }
 }
 

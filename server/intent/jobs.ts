@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import type { IntentEvent } from './build'
+import type { IntentEvent } from './types'
 
-/** In-memory registry of "Build intent" runs (single local user; lost on restart). */
+/** In-memory registry of agent runs such as triage (single local user; lost on restart). */
 
 export type JobStatus = 'running' | 'done' | 'error' | 'cancelled'
 
@@ -21,7 +21,7 @@ export interface JobRunnerContext {
   emit: (event: IntentEvent) => void
 }
 
-/** Resolves with the pack files; `error` marks a finished-but-failed run. */
+/** Resolves with the files the run wrote; `error` marks a finished-but-failed run. */
 export type JobRunner = (ctx: JobRunnerContext) => Promise<{ files: string[], error?: string }>
 
 /** Public shape returned by the API: events after `after` plus paging info. */
@@ -34,7 +34,7 @@ export interface JobView extends Job {
 
 export class JobConflictError extends Error {
   readonly status = 409
-  constructor(message = 'A build is already running for this notebook') {
+  constructor(message = 'A run is already going for this notebook') {
     super(message)
     this.name = 'JobConflictError'
   }
@@ -134,17 +134,9 @@ export function jobView(job: Job, after?: number): JobView {
   return { ...job, events: job.events.slice(offset), eventOffset: offset, eventCount: job.events.length }
 }
 
-let registry: JobRegistry | undefined
-
-/** App-wide registry used by the API routes. */
-export function useIntentJobs(): JobRegistry {
-  registry ??= createJobRegistry()
-  return registry
-}
-
 let triageRegistry: JobRegistry | undefined
 
-/** Triage runs (one at a time per notebook), separate from builds. */
+/** Triage runs (one at a time per notebook). */
 export function useTriageJobs(): JobRegistry {
   triageRegistry ??= createJobRegistry({ keepPerNotebook: 2, conflictMessage: 'Triage is already running for this notebook' })
   return triageRegistry

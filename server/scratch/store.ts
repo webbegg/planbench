@@ -7,6 +7,7 @@ import type { TriageRecord, TriageResult } from '../../shared/types/triage'
 import { isRiskLevel, isStageKey } from '../../shared/utils/stages'
 import { stageFingerprint, triageInputFingerprint } from './fingerprint'
 import { addDecision, ISSUE_FILE, ISSUE_PATH, parseIssue, planTriageIssues, resolveIssueText, type IssueInfo } from './issues'
+import { parsePlanTasks, planTaskIssues } from './tasks'
 import {
   docBody,
   docTitle,
@@ -345,6 +346,23 @@ export async function answerIssue(repoPath: string, slug: string, file: string, 
       ?? { headLines: [`# Map: ${slug}`, '', 'Label: wayfinder:map'], gap: '\n', body: '' }
     await writeInside(dir, MAP_FILE, serializeScratchDoc(setDocBody(map, addDecision(docBody(map), issue, answer))))
     return issue
+  })
+}
+
+/**
+ * Splits the plan stage document (`plan.md`, or `spec.md` for the quick plan) into `Type: task`
+ * tickets. Untouched tickets from an earlier split are rewritten; started ones are kept.
+ */
+export async function writeTaskIssues(repoPath: string, slug: string, key: 'plan' | 'quick') {
+  const dir = await featurePath(repoPath, slug)
+  return withLock(dir, async () => {
+    const doc = await readDoc(dir, STAGE_FILES[key].path)
+    const tasks = doc ? parsePlanTasks(docBody(doc.doc)) : []
+    if (!tasks.length) throw new ScratchError('The plan has no tasks: add "### T1: title" blocks (or "- **T1:** …" bullets) under ## Tasks', 422)
+    const plan = planTaskIssues(await readIssues(dir), tasks)
+    for (const file of plan.remove) await rm(join(dir, file))
+    for (const { file, text } of plan.create) await writeInside(dir, file, text)
+    return { created: plan.create.length, kept: plan.kept.length, removed: plan.remove.length, issues: await readIssues(dir) }
   })
 }
 

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildTriagePrompt, MAX_GAPS, normalizeTriage, runTriage, TriageFormatError } from '../../server/ai/triage'
-import type { QueryFn } from '../../server/intent/build'
+import type { QueryFn } from '../../server/intent/types'
 import { makeSource } from './helpers'
 
 const gap = (patch: Record<string, unknown> = {}) => ({

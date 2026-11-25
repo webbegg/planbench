@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { createClaudeCodeModel } from '../../server/ai/claude-code-model'
 import { findOpenQuestions } from '../../server/ai/questions'
 import { summarizeSource } from '../../server/ai/summarize'
-import type { QueryFn } from '../../server/intent/build'
+import type { QueryFn } from '../../server/intent/types'
 import { makeSource } from './helpers'
 
 const msg = (m: Record<string, unknown>) => m as unknown as SDKMessage

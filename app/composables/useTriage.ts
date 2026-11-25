@@ -1,7 +1,24 @@
 import type { TriageView } from '#shared/types/triage'
-import type { IntentBuildJob } from './useIntentBuild'
 
-export type TriageJob = IntentBuildJob
+export interface TriageEvent {
+  at: string
+  kind: 'status' | 'text' | 'tool' | 'denied' | 'result' | 'error'
+  text: string
+}
+
+/** A triage agent run as polled from the server (`JobView`). */
+export interface TriageJob {
+  id: string
+  notebookId: string
+  status: 'running' | 'done' | 'error' | 'cancelled'
+  events: TriageEvent[]
+  error?: string
+  startedAt: string
+  finishedAt?: string
+  eventOffset: number
+  eventCount: number
+}
+
 export type TriageResponse = TriageView & { job: TriageJob | null }
 
 const POLL_MS = 1500

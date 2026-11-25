@@ -31,5 +31,22 @@ export function useQuestions(notebookId: string) {
     }
   }
 
-  return { issues, open, byFile, recording, load, answer }
+  const tasks = computed(() => issues.value.filter(i => i.type === 'task'))
+  const creatingTasks = ref(false)
+
+  /** Splits the approved plan into task tickets; resolves to how many were written, kept and removed. */
+  async function createTasks() {
+    creatingTasks.value = true
+    try {
+      const result = await api<{ created: number, kept: number, removed: number, issues: PlanIssue[] }>(`/api/notebooks/${notebookId}/tasks`, { method: 'POST' })
+      issues.value = result.issues
+      return result
+    } catch (e) {
+      toast.add({ title: 'Could not create the tasks', description: errorMessage(e), color: 'error' })
+    } finally {
+      creatingTasks.value = false
+    }
+  }
+
+  return { issues, open, byFile, tasks, recording, creatingTasks, load, answer, createTasks }
 }

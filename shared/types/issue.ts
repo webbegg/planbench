@@ -12,8 +12,12 @@ export interface PlanIssue {
   type?: string
   /** `open` | `claimed` | `resolved` (lower-cased). */
   status?: string
-  /** `triage` for tickets the app wrote. */
+  /** `triage` or `plan` for tickets the app wrote. */
   source?: string
+  /** Plan task id (`Task: T3`) on `Type: task` tickets. */
+  task?: string
+  /** Ticket numbers from `Blocked by: 02, 03`. */
+  blockedBy: number[]
   question?: string
   why?: string
   recommendation?: string

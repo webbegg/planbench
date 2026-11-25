@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { UnsupportedFunctionalityError } from 'ai'
 import type { LanguageModel } from 'ai'
-import type { QueryFn } from '../intent/build'
+import type { QueryFn } from '../intent/types'
 
 type LanguageModelV4 = Extract<LanguageModel, { specificationVersion: 'v4' }>
 type CallOptions = Parameters<LanguageModelV4['doGenerate']>[0]

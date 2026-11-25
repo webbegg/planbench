@@ -6,7 +6,7 @@ export type SourceType = 'note' | 'url' | 'pdf' | 'github' | 'jira'
 export interface Notebook {
   id: string
   title: string
-  /** Filename-safe folder name: `.scratch/<slug>/` for project notebooks, `intent/<slug>/` for the build pack. */
+  /** Filename-safe folder name: `.scratch/<slug>/` for project notebooks. */
   slug: string
   /** Absolute path of the target repository (the project's repo for project notebooks). */
   repoPath?: string

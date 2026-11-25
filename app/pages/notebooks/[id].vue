@@ -336,15 +336,23 @@ function setProgressDoc(value: string | undefined) {
   if (notebook.value) notebook.value.progressDoc = value
 }
 
-const buildOpen = ref(false)
+// --- Tasks: the approved plan becomes one ticket per task, for a coding agent to work ---
+const planState = computed(() => stages.states.value.at(-1))
+const tasksBlocked = computed(() => {
+  if (!notebook.value?.projectId) return 'Task tickets live in the repository: move this notebook into a project first'
+  const state = planState.value
+  if (state?.status !== 'approved') return `Approve the ${state ? STAGE_INFO[state.key].label : 'plan'} first; its tasks become tickets`
+  return undefined
+})
 
-// Flush pending autosaves so the build reads the latest notes and stages
-async function flushSave() {
-  if (!notebook.value) return
-  if (!(await flushStage())) throw new Error('Could not save the stage before building')
-  if (active.value !== 'brief') return
-  await save({ doc: notebook.value.doc, docMarkdown: getEditor()?.getMarkdown() })
-  if (saveState.value === 'error') throw new Error('Could not save the notebook before building')
+async function createTasks() {
+  if (!(await flushStage())) return
+  const result = await questions.createTasks()
+  if (!result) return
+  const parts = [`${result.created} written`, result.kept && `${result.kept} kept (already started)`, result.removed && `${result.removed} replaced`].filter(Boolean)
+  toast.add({ title: 'Task tickets ready', description: `${parts.join(', ')} in .scratch/${notebook.value?.slug}/issues/`, icon: 'i-lucide-list-checks' })
+  asideTab.value = 'progress'
+  asideOpen.value = true
 }
 
 const settingsOpen = ref(false)
@@ -409,16 +417,17 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
       />
 
       <UTooltip
-        text="Set a target repository in notebook settings"
-        :disabled="!!notebook.repoPath"
+        :text="tasksBlocked ?? 'Split the plan into .scratch tickets (Type: task) for your coding agent'"
       >
         <span>
           <UButton
-            icon="i-lucide-hammer"
-            label="Build intent"
+            icon="i-lucide-list-checks"
+            :label="questions.tasks.value.length ? 'Update tasks' : 'Create tasks'"
             size="sm"
-            :disabled="!notebook.repoPath"
-            @click="buildOpen = true"
+            :disabled="!!tasksBlocked"
+            :loading="questions.creatingTasks.value"
+            data-create-tasks
+            @click="createTasks"
           />
         </span>
       </UTooltip>
@@ -565,14 +574,6 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
       @added="(source: Source) => insertResource(source)"
     />
 
-    <BuildIntentSlideover
-      v-model:open="buildOpen"
-      :notebook-id="id"
-      :slug="notebook.slug"
-      :repo-path="notebook.repoPath"
-      :before-start="flushSave"
-    />
-
     <USlideover
       v-model:open="settingsOpen"
       title="Notebook settings"
@@ -590,7 +591,7 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
           </UFormField>
           <UFormField
             label="Target repository"
-            :help="`INTENT pack goes to <repo>/intent/${notebook.slug}/`"
+            :help="`Plans live in <repo>/.scratch/${notebook.slug}/`"
           >
             <UInput
               v-model="settings.repoPath"

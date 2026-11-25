@@ -2,7 +2,7 @@
  * How the server authenticates its AI calls.
  * - `api-key`: ANTHROPIC_API_KEY (AI SDK + Claude Agent SDK). Everything works, including inline completions.
  * - `claude-code`: the unmodified Claude Code binary signs in with its own local login (personal use only).
- *   The app never reads, stores or forwards that login. Summaries, questions and "Build intent" only.
+ *   The app never reads, stores or forwards that login. Summaries, questions, triage and chat only.
  * - `none`: AI routes answer 503 with `reason`.
  */
 export type AiAuth = 'api-key' | 'claude-code' | 'none'

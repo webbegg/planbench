@@ -1,6 +1,6 @@
 # artifactos
 
-A Notion-like notebook to collect a feature's resources (notes, URLs/PDFs, GitHub, Jira) and build an **INTENT pack**: a folder of markdown files that gives a coding agent the context to plan and start implementing.
+A Notion-like notebook to plan a feature in a repository: collect its resources (notes, URLs/PDFs, GitHub, Jira), triage it against the code, write the research, spec, design and plan stages, and split the approved plan into task tickets a coding agent works through. Everything lives in the repo's `.scratch/<slug>/` folder, in the [mattpocock/skills](https://github.com/mattpocock/skills) local-tracker layout.
 
 Built on the [Nuxt UI editor template](https://github.com/nuxt-ui-templates/editor). Research and decisions: [`docs/research/intent-notebook.md`](docs/research/intent-notebook.md).
 
@@ -22,13 +22,13 @@ Source adapters read these optional variables from `.env`:
 
 Plain URLs and PDFs need no configuration.
 
-Models can be overridden with `NUXT_AI_FAST_MODEL` (completions, summaries), `NUXT_AI_MODEL` (clarifying questions) and `NUXT_AI_AGENT_MODEL` (the "Build intent" agent, default `claude-opus-5-5`).
+Models can be overridden with `NUXT_AI_FAST_MODEL` (completions, summaries), `NUXT_AI_MODEL` (clarifying questions) and `NUXT_AI_AGENT_MODEL` (the triage agent, default `claude-opus-5-5`).
 
 ## AI auth
 
 `NUXT_AI_AUTH` picks how the server authenticates its AI calls. `GET /api/ai/status` returns the active mode (`{ auth, completions, reason? }`), and the header shows a badge when it is not `api-key`.
 
-| `NUXT_AI_AUTH` | Auth | Inline completions | Summaries, questions, Build intent |
+| `NUXT_AI_AUTH` | Auth | Inline completions | Summaries, questions, triage, chat |
 |---|---|---|---|
 | `auto` (default) | `ANTHROPIC_API_KEY` if set, otherwise AI is off | with the key | with the key |
 | `api-key` | `ANTHROPIC_API_KEY` (off without it) | yes | yes |
@@ -43,49 +43,47 @@ Policy for `claude-code`:
 - **The app never touches your credentials.** It does not read, copy, store, log or forward any Claude login or token; only the Claude Code binary does.
 - **Not available when hosted or shared.** If `NUXT_ALLOWED_HOSTS` is set (the app is reachable beyond loopback), `claude-code` is refused and AI is off, with a message saying why. Use an API key there.
 
-## Build intent
+## Task tickets
 
-Set a **Target repository** (absolute path) in the notebook settings, then click **Build intent** in the header.
+Once the **Implementation plan** (or the **Quick plan** for low-risk work) is approved, click **Create tasks** in the header. Each task in the plan's `## Tasks` section (`### T1: title` blocks, or `- **T1:** …` bullets in a quick plan) becomes a ticket in `.scratch/<slug>/issues/`:
 
-1. The current notes are saved, and artifactos writes `intent/<slug>/context/` into the repo: `notebook.md`, `sources.md` and one `sources/<id>.md` snapshot per resource. These files are overwritten on every build.
-2. A [Claude Agent SDK](https://docs.claude.com/en/api/agent-sdk/overview) agent runs with `cwd` = the repo. It reads the repo's `CLAUDE.md` / `AGENTS.md`, explores the code and writes `INTENT.md`, `spec.md`, `decisions.md`, `open-questions.md`, `context/codebase.md` and optionally `plan.md`.
-3. The slideover shows live progress (polled every 1.5 s) and lets you cancel the run and preview the generated files. A run that ends without `INTENT.md` is marked as failed.
+```markdown
+# T2: Validate payments
 
-The agent needs `ANTHROPIC_API_KEY` or `NUXT_AI_AUTH=claude-code` (see [AI auth](#ai-auth)); when AI is off the endpoint answers 503. Build history is in memory and is lost when the server restarts. Only one build per notebook runs at a time.
+Type: task
+Status: open
+Task: T2
+Blocked by: 04
+Source: plan
+Map: [map](../map.md)
+
+## Task
+
+<the task block, verbatim>
+```
+
+`Blocked by` lists the tickets of the tasks named in the task's `Depends on:` line. Hand `.scratch/<slug>/` to your coding agent: it reads the map, spec, design and plan, works the tickets, and sets each ticket's `Status:` as it goes. Clicking again after editing the plan rewrites the tickets nobody has started (`Status: open`, no answer or comments); tickets already started, and tickets a person wrote (`Task: Tn` without `Source: plan`), are kept.
 
 ### Agent tool policy
 
-The agent works in your real repository, so every tool call goes through a policy (`server/intent/agent-policy.ts`). It is enforced both as `canUseTool` and as a `PreToolUse` hook, so permission rules in the repo's `.claude/settings.json` cannot pre-approve anything it denies.
+The triage agent and the repo-aware chat read your real repository, so every tool call goes through a policy (`server/intent/agent-policy.ts`). It is enforced both as `canUseTool` and as a `PreToolUse` hook, so permission rules in the repo's `.claude/settings.json` cannot pre-approve anything it denies.
 
 | Tools | Rule |
 |---|---|
 | `Read`, `Glob`, `Grep`, `LS`, `NotebookRead`, `TodoWrite` | Allowed for paths inside the repo only. Symlinks are resolved, glob patterns cannot be absolute or contain `..`, and `.env` / `.env.*` files are not readable (`.env.example` is). |
-| `Write`, `Edit`, `MultiEdit` | Allowed only inside `intent/<slug>/`, and never on `context/notebook.md`, `context/sources.md`, `context/.generated` or `context/sources/`. |
-| `mcp__github__*` | Only `get_*`, `list_*` and `search_*`. The GitHub MCP server (`https://api.githubcopilot.com/mcp/`) is configured only when `NUXT_GITHUB_TOKEN` / `GITHUB_TOKEN` is set. Other MCP servers (`.mcp.json`, user config) are not loaded. |
+| `Write`, `Edit`, `MultiEdit` | Denied: the agents only read. The app itself writes the `.scratch/` files. |
+| MCP tools | No MCP server is configured, and `.mcp.json` / user servers are not loaded. (`mcp__github__get_*`, `list_*` and `search_*` would be the only ones the policy allows.) |
 | Everything else (`Bash`, `WebFetch`, `WebSearch`, `Task`, `NotebookEdit`, other MCP tools) | Denied. |
 
 No Claude Code settings are loaded (`settingSources: []`), so hooks, allow rules and MCP servers defined in the target repo's `.claude/` or `.mcp.json` never run. The agent reads `CLAUDE.md` / `AGENTS.md` as plain files.
 
 ## Track implementation progress
 
-The notebook's **Progress** tab shows how the implementation is going: tasks grouped by status, a done/total bar (dropped tasks are not counted), the log, and the repo's commits since the notebook was created, tagged with the task ids their subjects mention (`T3`). It refreshes every 5 s while the tab is open and the browser tab is visible.
+The notebook's **Progress** tab shows how the implementation is going: tasks grouped by status, a done/total bar (dropped tasks are not counted), and the repo's commits since the notebook was created, tagged with the task ids their subjects mention (`T3`). It refreshes every 5 s while the tab is open and the browser tab is visible.
 
 It reads two sources:
 
-- **Protocol**: `intent/<slug>/progress.md` in the target repo. The build agent creates it, and `INTENT.md` tells the implementing harness to keep it updated. Any harness can follow the format:
-
-  ```markdown
-  # Progress: <feature title>
-  <!-- artifactos-progress v1 -->
-  ## Tasks
-  | id | task | status | spec | evidence |
-  | --- | --- | --- | --- | --- |
-  | T1 | Short task title | pending | S1 | commit abc123 / PR #12 / test output |
-  ## Log
-  - 2026-11-13T10:00Z T1 started
-  ```
-
-  `status` is `pending`, `in_progress`, `done`, `blocked` or `dropped` (case-insensitive; `in progress` and `wip` are read as `in_progress`, `todo` as `pending`). An unknown status shows as pending with a warning. Write a literal `|` inside a cell as `\|`.
+- **Tickets**: the `Type: task` tickets in `.scratch/<slug>/issues/`. `Status:` is read as pending (`open`, `todo`, `ready`), in progress (`claimed`, `in-progress`, `wip`, `review`), done (`resolved`, `done`, `closed`), blocked (`blocked`, `needs-info`) or dropped (`dropped`, `wontfix`, `cancelled`). An unknown status shows as pending with a warning, and an unfinished task waiting on another unfinished ticket says so.
 - **Brigadev**: a brigadev feature doc (`~/.brigadev/<project>/tasks/<feature>.md`), set in the tab. Its `## Tasks` lines (`- T1 [S1] inline: text. Status: done (evidence)`) and `## Log` are mapped onto the same view. Only `.md` files whose real path is inside `~/.brigadev/` are accepted.
 
 ## Security model (local-first)

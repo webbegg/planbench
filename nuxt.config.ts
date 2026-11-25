@@ -40,7 +40,7 @@ export default defineNuxtConfig({
       claudeCodePath: '',
       fastModel: 'claude-haiku-5-5',
       model: 'claude-sonnet-5-5',
-      // Claude Agent SDK model for "Build intent"
+      // Claude Agent SDK model for triage (reads the repository)
       agentModel: 'claude-opus-5-5'
     },
     // Source adapters. NUXT_GITHUB_TOKEN (falls back to GITHUB_TOKEN at runtime)

@@ -33,6 +33,7 @@ export function parseIssue(file: string, text: string): IssueInfo {
   const why = labelled('Why it matters')
   const recommendation = labelled('Recommended answer')
   const answer = getSection(doc.body, 'Answer')
+  const task = getField(doc, 'Task')?.toUpperCase()
   return {
     file,
     number: Number(ISSUE_FILE.exec(name)?.[1] ?? 0),
@@ -40,6 +41,8 @@ export function parseIssue(file: string, text: string): IssueInfo {
     type: getField(doc, 'Type') || undefined,
     status: getField(doc, 'Status')?.toLowerCase() || undefined,
     source: getField(doc, 'Source') || undefined,
+    ...(task && { task }),
+    blockedBy: [...(getField(doc, 'Blocked by') ?? '').matchAll(/\d+/g)].map(m => Number(m[0])),
     ...(question && { question }),
     ...(why && { why }),
     ...(recommendation && { recommendation }),

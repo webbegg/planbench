@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { QueryFn } from '../../server/intent/build'
+import type { QueryFn } from '../../server/intent/types'
 import { CONSTITUTION_MAX_CHARS, readConstitution, runRepoChat } from '../../server/ai/repo-chat'
 
 let repo: string

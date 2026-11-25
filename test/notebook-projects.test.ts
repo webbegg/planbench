@@ -285,9 +285,42 @@ describe('triage', () => {
     expect((await store.triage(nb.id)).stale).toBe(false)
   })
 
+  it('splits the approved plan into task tickets', async () => {
+    const project = await store.createProject({ repoPath: repo })
+    const nb = await store.create({ title: 'Pay', projectId: project.id })
+    await store.update(nb.id, { risk: 'low' })
+    const plan = '## Tasks\n\n- **T1:** Rename the button. Done when: it reads Pay.\n- **T2:** Update docs. Depends on: T1.\n'
+    const quick = await store.saveStage(nb.id, 'quick', md(plan))
+    await expect(store.createTasks(nb.id)).rejects.toMatchObject({ status: 409, message: 'Approve the Quick plan first' })
+
+    await store.approveStage(nb.id, 'quick', quick.fingerprint)
+    const result = await store.createTasks(nb.id)
+    expect(result).toMatchObject({ created: 2, kept: 0, removed: 0 })
+    expect(result.issues.map(i => [i.file, i.task, i.blockedBy])).toEqual([
+      ['issues/01-rename-the-button.md', 'T1', []],
+      ['issues/02-update-docs.md', 'T2', [1]]
+    ])
+    expect(await read('pay', 'issues', '01-rename-the-button.md')).toContain('Type: task\nStatus: open\nTask: T1')
+
+    // Re-running is idempotent; a started ticket is kept as it is
+    await writeFile(at('pay', 'issues', '01-rename-the-button.md'), (await read('pay', 'issues', '01-rename-the-button.md')).replace('Status: open', 'Status: in-progress'))
+    expect(await store.createTasks(nb.id)).toMatchObject({ created: 1, kept: 1, removed: 1 })
+    expect(await readdir(at('pay', 'issues'))).toEqual(['01-rename-the-button.md', '02-update-docs.md'])
+  })
+
+  it('refuses a plan without tasks', async () => {
+    const project = await store.createProject({ repoPath: repo })
+    const nb = await store.create({ title: 'Pay', projectId: project.id })
+    await store.update(nb.id, { risk: 'low' })
+    const quick = await store.saveStage(nb.id, 'quick', md('## Tasks\n\n- **T1:** Done when:\n'))
+    await store.approveStage(nb.id, 'quick', quick.fingerprint)
+    await expect(store.createTasks(nb.id)).rejects.toMatchObject({ status: 422 })
+  })
+
   it('needs a project', async () => {
     const nb = await store.create({ title: 'Loose' })
     expect(await store.issues(nb.id)).toEqual([])
+    await expect(store.createTasks(nb.id)).rejects.toMatchObject({ status: 400 })
     await expect(store.answerIssue(nb.id, 'issues/01-x.md', 'a')).rejects.toMatchObject({ status: 400 })
     await expect(store.triageInput(nb.id)).rejects.toMatchObject({ status: 400 })
     expect(await store.triage(nb.id)).toEqual({ stale: false })

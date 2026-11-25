@@ -2,7 +2,7 @@ import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { ModelMessage } from 'ai'
-import type { QueryFn } from '../intent/build'
+import type { QueryFn } from '../intent/types'
 import { describeToolUse, readOnlyAgentOptions, resultError, toolUses } from './repo-agent'
 
 /** The repo's own guides for agents and its glossary, read in this order when present. */
