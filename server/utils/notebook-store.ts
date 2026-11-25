@@ -118,7 +118,7 @@ interface DocCache {
 export interface NotebookStoreOptions {
   /** Folder `progressDoc` must live in (default `~/.brigadev`). */
   brigadevRoot?: string
-  /** Where remote repositories are cloned (default `~/.artifactos/repos`). */
+  /** Where remote repositories are cloned (default `~/.planbench/repos`). */
   cloneRoot?: string
   /** Clones a remote into a folder; tests replace git. */
   cloneRepo?: (remote: RemoteRepo, dest: string, options?: Pick<CloneOptions, 'signal' | 'onProgress'>) => Promise<{ dest: string, reused: boolean }>
@@ -130,7 +130,7 @@ type Loaded = { idx: Notebook, files?: { repoPath: string, feature: scratch.Scra
 
 export function createNotebookStore(storage: Storage, options: NotebookStoreOptions = {}) {
   const brigadevRoot = options.brigadevRoot || defaultBrigadevRoot()
-  const cloneRoot = options.cloneRoot || join(homedir(), '.artifactos', 'repos')
+  const cloneRoot = options.cloneRoot || join(homedir(), '.planbench', 'repos')
   const clone = options.cloneRepo ?? ((remote: RemoteRepo, dest: string, o?: Pick<CloneOptions, 'signal' | 'onProgress'>) => gitClone(remote, dest, o))
   const initRepo = options.initRepo ?? (async (path: string) => {
     await defaultGitRunner(['init', path])

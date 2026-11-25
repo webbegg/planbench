@@ -66,8 +66,8 @@ describe('csrfRejection', () => {
   it('allows extra configured hosts', () => {
     expect(csrfRejection({
       method: 'POST', path: '/api/x', header: '1',
-      host: 'artifactos.internal:3000', origin: 'http://artifactos.internal:3000',
-      extraAllowedHosts: ['artifactos.internal']
+      host: 'planbench.internal:3000', origin: 'http://planbench.internal:3000',
+      extraAllowedHosts: ['planbench.internal']
     })).toBeUndefined()
   })
 })

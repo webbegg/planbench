@@ -141,7 +141,7 @@ function insertQuestions(questions: string[]) {
 // --- Side chat: context per stage, AI edits shown as inline suggestions ---
 const aiStatus = useAiStatus()
 // Project notebooks answer through a read-only agent in the repo unless the user turns it off
-const readRepo = useLocalStorage('artifactos:chat-read-repo', true)
+const readRepo = useLocalStorage('planbench:chat-read-repo', true)
 const chat = useStageChat(id, stageKey, readRepo)
 const chatProject = ref<Project>()
 onMounted(async () => {

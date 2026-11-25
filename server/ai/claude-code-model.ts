@@ -78,7 +78,7 @@ export function createClaudeCodeModel({ modelId, query, pathToClaudeCodeExecutab
       if (call.abortSignal?.aborted) onAbort()
       else call.abortSignal?.addEventListener('abort', onAbort, { once: true })
 
-      const cwd = await mkdtemp(join(tmpdir(), 'artifactos-claude-'))
+      const cwd = await mkdtemp(join(tmpdir(), 'planbench-claude-'))
       const options: Options = {
         cwd,
         model: modelId,

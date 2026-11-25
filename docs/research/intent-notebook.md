@@ -1,4 +1,4 @@
-# Research: Intent Notebook (artifactos)
+# Research: Intent Notebook (planbench, formerly artifactos)
 
 > Goal: a Notion-like notebook where you collect a feature's resources (Jira, GitHub, Figma, URLs, notes) and from them build an **INTENT pack**, a folder of markdown files with everything an LLM coding agent needs to plan and start implementing.
 >

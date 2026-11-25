@@ -8,7 +8,7 @@ export async function fetchPage(url: URL, ctx: SourceContext, accept: string): P
   let res: Response
   try {
     res = await ctx.fetch(url.href, {
-      headers: { 'Accept': accept, 'User-Agent': 'artifactos' },
+      headers: { 'Accept': accept, 'User-Agent': 'planbench' },
       redirect: 'follow',
       signal: AbortSignal.timeout(TIMEOUT_MS)
     })

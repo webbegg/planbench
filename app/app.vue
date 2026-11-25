@@ -12,7 +12,7 @@ useHead({
 })
 
 useSeoMeta({
-  title: 'artifactos',
+  title: 'planbench',
   description: 'Plan a feature against its repository and hand task tickets to coding agents.'
 })
 </script>

@@ -27,5 +27,5 @@ export function requireFolderBrowsing() {
 }
 
 export function cloneRootDir() {
-  return useRuntimeConfig().projects.cloneRoot || join(homedir(), '.artifactos', 'repos')
+  return useRuntimeConfig().projects.cloneRoot || join(homedir(), '.planbench', 'repos')
 }

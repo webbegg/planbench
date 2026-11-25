@@ -3,7 +3,7 @@
  * Browsers cannot attach custom headers to cross-origin requests without a CORS
  * preflight (which the server never approves), so its presence proves same-origin.
  */
-export const CSRF_HEADER = 'x-artifactos-request'
+export const CSRF_HEADER = 'x-planbench-request'
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
