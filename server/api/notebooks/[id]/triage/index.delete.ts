@@ -1,4 +1,4 @@
-import { useTriageJobs } from '../../../../intent/jobs'
+import { useTriageJobs } from '../../../../agents/jobs'
 
 /** Cancels the running triage, if any. */
 export default defineEventHandler((event) => {

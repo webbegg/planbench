@@ -2,7 +2,7 @@ import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { ModelMessage } from 'ai'
-import type { QueryFn } from '../intent/types'
+import type { QueryFn } from '../agents/types'
 import { encodeChatEvent } from '../../shared/utils/chat-events'
 import { describeToolUse, readOnlyAgentOptions, resultError, toolUses } from './repo-agent'
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { IntentEvent } from './types'
+import type { AgentEvent } from './types'
 
 /** In-memory registry of agent runs such as triage (single local user; lost on restart). */
 
@@ -9,7 +9,7 @@ export interface Job {
   id: string
   notebookId: string
   status: JobStatus
-  events: IntentEvent[]
+  events: AgentEvent[]
   files?: string[]
   error?: string
   startedAt: string
@@ -18,7 +18,7 @@ export interface Job {
 
 export interface JobRunnerContext {
   signal: AbortSignal
-  emit: (event: IntentEvent) => void
+  emit: (event: AgentEvent) => void
 }
 
 /** Resolves with the files the run wrote; `error` marks a finished-but-failed run. */
@@ -78,7 +78,7 @@ export function createJobRegistry({ maxEvents = 2000, keepPerNotebook = 5, confl
 
     const job: Job = { id: randomUUID(), notebookId, status: 'running', events: [], startedAt: new Date().toISOString() }
     const controller = new AbortController()
-    const emit = (event: IntentEvent) => {
+    const emit = (event: AgentEvent) => {
       if (job.events.length < maxEvents - 1) job.events.push(event)
       else if (job.events.length === maxEvents - 1) {
         job.events.push({ at: event.at, kind: 'status', text: `Event log truncated at ${maxEvents} events` })

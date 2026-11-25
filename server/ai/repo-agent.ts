@@ -1,5 +1,5 @@
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk'
-import { createToolPolicy, type ToolPolicy } from '../intent/agent-policy'
+import { createToolPolicy, type ToolPolicy } from '../agents/agent-policy'
 
 /** Repository tools a read-only agent may use. */
 export const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob']
@@ -29,7 +29,7 @@ export interface ReadOnlyAgentOptions {
 
 /**
  * Agent SDK options for an agent that may only read the repository: Read/Grep/Glob inside
- * `repoPath` (the intent-build policy without a writable folder, applied both as `canUseTool`
+ * `repoPath` (the read-only policy, applied both as `canUseTool`
  * and a PreToolUse hook), no shell, no web, no repo settings, hooks or MCP servers.
  */
 export function readOnlyAgentOptions(o: ReadOnlyAgentOptions): Options {

@@ -1,5 +1,5 @@
 import { runTriage } from '../../../../ai/triage'
-import { JobConflictError, jobView, useTriageJobs } from '../../../../intent/jobs'
+import { JobConflictError, jobView, useTriageJobs } from '../../../../agents/jobs'
 
 /**
  * Starts triage: a read-only agent reads the intake and the project's repository, then the

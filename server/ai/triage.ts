@@ -2,7 +2,7 @@ import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import type { Source } from '../../shared/types/notebook'
 import type { TriageGap, TriageResult } from '../../shared/types/triage'
-import type { IntentEvent, QueryFn } from '../intent/types'
+import type { AgentEvent, QueryFn } from '../agents/types'
 import { describeToolUse, readOnlyAgentOptions, resultError, toolUses } from './repo-agent'
 import { stripJsonFence } from './claude-code-model'
 import { sourceDocuments } from './prompts'
@@ -120,7 +120,7 @@ export interface RunTriageOptions {
   model: string
   query: QueryFn
   claudeCodePath?: string
-  onEvent: (event: IntentEvent) => void
+  onEvent: (event: AgentEvent) => void
   signal: AbortSignal
 }
 
@@ -144,7 +144,7 @@ function parseAnswer(result: Record<string, unknown>) {
 
 /** Runs the read-only triage agent in the repository and returns its validated assessment. */
 export async function runTriage({ repoPath, input, model, query, claudeCodePath, onEvent, signal }: RunTriageOptions): Promise<TriageResult> {
-  const emit = (kind: IntentEvent['kind'], text: string) => onEvent({ at: new Date().toISOString(), kind, text })
+  const emit = (kind: AgentEvent['kind'], text: string) => onEvent({ at: new Date().toISOString(), kind, text })
   const { systemAppend, prompt } = buildTriagePrompt(input)
 
   const abortController = new AbortController()
