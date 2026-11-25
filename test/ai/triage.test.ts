@@ -39,6 +39,25 @@ describe('normalizeTriage', () => {
     expect(out.gaps[0]).not.toHaveProperty('recommendation')
   })
 
+  it('keeps 2–4 distinct options and a recommended index that points at one', () => {
+    const opt = (label: string) => ({ label, consequence: `${label} means x` })
+    const out = normalizeTriage(raw({
+      gaps: [
+        gap({ title: 'A', question: 'A?', options: [opt(' 1000 EUR '), opt('1000 eur'), opt('No limit'), opt(' '), opt('500'), opt('250'), opt('100')], recommendedOption: 2 }),
+        gap({ title: 'B', question: 'B?', options: [opt('Only one')], recommendedOption: 0 }),
+        gap({ title: 'C', question: 'C?', options: [opt('x'), opt('y')], recommendedOption: 5 })
+      ]
+    }))
+    const [a, b, c] = out.gaps
+    expect(a!.options!.map(o => o.label)).toEqual(['1000 EUR', 'No limit', '500', '250'])
+    // Index 2 of the raw list ('No limit') survives the cleanup at its new index
+    expect(a!.recommendedOption).toBe(1)
+    expect(b).not.toHaveProperty('options')
+    expect(b).not.toHaveProperty('recommendedOption')
+    expect(c!.options).toHaveLength(2)
+    expect(c).not.toHaveProperty('recommendedOption')
+  })
+
   it('rejects an invalid shape or risk', () => {
     expect(() => normalizeTriage({ verdict: 'ready' })).toThrow(TriageFormatError)
     expect(() => normalizeTriage(raw({ risk: 'extreme' }))).toThrow(TriageFormatError)

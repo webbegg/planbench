@@ -54,6 +54,9 @@ function questionList(open: PlanIssue[]) {
       issue.question ?? issue.title,
       ...(issue.why ? [`Why it matters: ${issue.why}`] : []),
       ...(issue.recommendation ? [`Recommended answer: ${issue.recommendation}`] : []),
+      ...(issue.options?.length
+        ? ['Options:', ...issue.options.map(o => `${o.key}. ${o.label}${o.consequence ? ` — ${o.consequence}` : ''}${o.key === issue.recommended ? ' (recommended)' : ''}`)]
+        : []),
       '</question>'
     ]
     return lines.join('\n')
@@ -61,7 +64,7 @@ function questionList(open: PlanIssue[]) {
 }
 
 const GRILLING_RULES = [
-  'Grilling: work through <open_questions> one question at a time, in the listed order (blocking first). Ask exactly one question per reply, with your recommended answer and why, so the user can accept it or correct it.',
+  'Grilling: work through <open_questions> one question at a time, in the listed order (blocking first). Ask exactly one question per reply, with your recommended answer and why, so the user can accept it or correct it. When a question lists options, present the options by letter ("A. …") so the user can answer with a letter.',
   `When the user answers (or accepts your recommendation), record it with an answer block, then ask the next open question:\n${ANSWER_FORMAT_EXAMPLE}`,
   'Only record what the user actually said or accepted; never answer a question on their behalf. For a research question you can answer from the documents, propose the answer and let the user confirm it.',
   'When a recorded answer is a finding this stage should hold, also propose an edit that records it in the document.'

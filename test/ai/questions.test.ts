@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findOpenQuestions } from '../../server/ai/questions'
+import { findOpenQuestions, questionGap } from '../../server/ai/questions'
 import { makeSource, mockModel, promptText } from './helpers'
 
 const sources = [
@@ -48,6 +48,20 @@ describe('findOpenQuestions', () => {
     expect(instructions).toMatch(/contradictions/i)
     expect(instructions).toMatch(/acceptance criteria/i)
     expect(instructions).toMatch(/already answer/i)
+  })
+
+  it('returns ticket fields and cleaned options, and lists existing tickets so they are not asked again', async () => {
+    const model = reply([{
+      question: 'Which wallets?', why: 'Scope', sourceIds: [], title: ' Wallets ', type: 'grilling', blocking: true, recommendation: 'Both',
+      options: [{ label: 'Apple Pay', consequence: 'Only iOS' }, { label: 'Both', consequence: 'Android too' }, { label: 'both', consequence: 'dup' }], recommendedOption: 1
+    }])
+    const [q] = await findOpenQuestions({ notebookMarkdown: '', sources, existing: [{ title: 'Card limits', question: 'What is the max amount?' }] }, { model })
+    expect(q).toMatchObject({ title: 'Wallets', blocking: true, options: [{ label: 'Apple Pay' }, { label: 'Both' }], recommendedOption: 1 })
+    expect(promptText(model)).toContain('<existing_questions>\n- Card limits: What is the max amount?\n</existing_questions>')
+    expect(questionGap(q!)).toMatchObject({ type: 'grilling', title: 'Wallets', question: 'Which wallets?', blocking: true, recommendedOption: 1 })
+    // Older replies without ticket fields still make a ticket
+    expect(questionGap({ question: 'A very long question that goes on and on about many many things?', why: 'w', sourceIds: [] }))
+      .toMatchObject({ type: 'grilling', blocking: false, title: 'A very long question that goes on and on about…' })
   })
 
   it('truncates long sources', async () => {

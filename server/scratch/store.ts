@@ -3,10 +3,10 @@ import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/
 import { dirname, isAbsolute, join, normalize } from 'node:path'
 import type { Source } from '../../shared/types/notebook'
 import type { RiskLevel, StageApproval, StageKey, StageRecord } from '../../shared/types/stages'
-import type { TriageRecord, TriageResult } from '../../shared/types/triage'
+import type { TriageGap, TriageRecord, TriageResult } from '../../shared/types/triage'
 import { isRiskLevel, isStageKey } from '../../shared/utils/stages'
 import { stageFingerprint, triageInputFingerprint } from './fingerprint'
-import { addDecision, ISSUE_FILE, ISSUE_PATH, parseIssue, planTriageIssues, resolveIssueText, type IssueInfo } from './issues'
+import { addDecision, deferIssueText, ISSUE_FILE, ISSUE_PATH, parseIssue, planTriageIssues, resolveIssueText, type IssueInfo } from './issues'
 import { parsePlanTasks, planTaskIssues } from './tasks'
 import {
   docBody,
@@ -347,6 +347,47 @@ export async function answerIssue(repoPath: string, slug: string, file: string, 
       ?? { headLines: [`# Map: ${slug}`, '', 'Label: wayfinder:map'], gap: '\n', body: '' }
     await writeInside(dir, MAP_FILE, serializeScratchDoc(setDocBody(map, addDecision(docBody(map), issue, answer))))
     return issue
+  })
+}
+
+/**
+ * "Decide later" on a non-blocking ticket: `Status: deferred`, the `Assumption:` the plan runs on,
+ * and an "Assumed: …" line in Decisions so far (replaced when someone answers it).
+ */
+export async function deferIssue(repoPath: string, slug: string, file: string, assumption: string): Promise<IssueInfo> {
+  if (!ISSUE_PATH.test(file)) throw new ScratchError(`Not a ticket file: ${file}`)
+  if (!assumption.trim()) throw new ScratchError('Say what the plan should assume meanwhile')
+  const dir = await featurePath(repoPath, slug)
+  return withLock(dir, async () => {
+    const current = await readInside(dir, file)
+    if (!current) throw new ScratchError(`${file} not found`, 404)
+    const before = parseIssue(file, current.text)
+    if (before.blocking) throw new ScratchError('A blocking question can\'t wait: answer it (or accept the recommendation)', 409)
+    if (before.status === 'resolved' || before.status === 'closed') throw new ScratchError('This question is already answered', 409)
+    const text = deferIssueText(current.text, assumption)
+    const issue = parseIssue(file, text)
+    await writeInside(dir, file, text)
+
+    const map = (await readDoc(dir, MAP_FILE))?.doc
+      ?? { headLines: [`# Map: ${slug}`, '', 'Label: wayfinder:map'], gap: '\n', body: '' }
+    await writeInside(dir, MAP_FILE, serializeScratchDoc(setDocBody(map, addDecision(docBody(map), issue, `Assumed: ${assumption.trim()} (decide later)`))))
+    return issue
+  })
+}
+
+/**
+ * Writes questions found from the Questions tab as tickets (`Source: questions`): replaces its own
+ * untouched ones, keeps everything else, and reuses a ticket that already asks the same question.
+ * Returns the ticket of each question, in order.
+ */
+export async function writeQuestionIssues(repoPath: string, slug: string, gaps: TriageGap[]): Promise<IssueInfo[]> {
+  const dir = await featurePath(repoPath, slug)
+  return withLock(dir, async () => {
+    const plan = planTriageIssues(await readIssues(dir), gaps, 'questions')
+    for (const file of plan.remove) await rm(join(dir, file))
+    for (const { file, text } of plan.create) await writeInside(dir, file, text)
+    const byFile = new Map((await readIssues(dir)).map(i => [i.file, i]))
+    return plan.issueFor.map(file => byFile.get(file)).filter((i): i is IssueInfo => !!i)
   })
 }
 

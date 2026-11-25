@@ -21,8 +21,19 @@ export interface TriageGap {
   blocking: boolean
   /** Triage's recommended answer, for the user to accept or correct while grilling. */
   recommendation?: string
+  /** 2–4 mutually exclusive answers, each with what choosing it means. */
+  options?: TriageOption[]
+  /** Index into `options` of the recommended one. */
+  recommendedOption?: number
   /** Ticket written for this gap, relative to the feature folder (`issues/03-pay-limits.md`). */
   issue?: string
+}
+
+export interface TriageOption {
+  /** A few words. */
+  label: string
+  /** One sentence: what choosing it means for the plan. */
+  consequence: string
 }
 
 export interface TriageArea {

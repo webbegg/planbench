@@ -10,7 +10,7 @@ import type { StageChatMessage } from '../../shared/types/stage-chat'
 import type { RiskLevel, StageKey, StageRecord } from '../../shared/types/stages'
 import { approvalBinding, computeStageStates, isRiskLevel, stagesFor, STAGE_INFO } from '../../shared/utils/stages'
 import { defaultBrigadevRoot, ProgressDocError, resolveBrigadevDoc } from '../progress/brigadev'
-import type { TriageResult, TriageView } from '../../shared/types/triage'
+import type { TriageGap, TriageResult, TriageView } from '../../shared/types/triage'
 import { stageFingerprint, triageInputFingerprint } from '../scratch/fingerprint'
 import * as scratch from '../scratch/store'
 import { CloneError, cloneDestination, cloneRepo as gitClone, defaultGitRunner, parseRemoteUrl, type CloneOptions, type RemoteRepo } from '../projects/clone'
@@ -719,6 +719,18 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
     return onFiles(() => scratch.answerIssue(repoPath, feature.slug, file, answer))
   }
 
+  /** "Decide later" on a non-blocking ticket, on an assumption the map records. */
+  async function deferIssue(notebookId: string, file: string, assumption: string) {
+    const { files: { repoPath, feature } } = await requireFiles(notebookId, 'Questions live in the repository')
+    return onFiles(() => scratch.deferIssue(repoPath, feature.slug, file, assumption))
+  }
+
+  /** Questions found from the Questions tab, written as tickets (`Source: questions`). */
+  async function saveFoundQuestions(notebookId: string, gaps: TriageGap[]) {
+    const { files: { repoPath, feature } } = await requireFiles(notebookId, 'Questions live in the repository')
+    return onFiles(() => scratch.writeQuestionIssues(repoPath, feature.slug, gaps))
+  }
+
   // ---- tasks (the implementation plan, split into tickets) ----
 
   /** Writes one `Type: task` ticket per plan task; the plan (or quick plan) must be approved as it is now. */
@@ -739,7 +751,7 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
     chatMessages, appendChatMessage, clearChat,
     listSources, getSource, addSource, updateSource, removeSource,
     triageInput, saveTriage, triage,
-    issues, answerIssue, createTasks
+    issues, answerIssue, deferIssue, saveFoundQuestions, createTasks
   }
 }
 

@@ -304,6 +304,19 @@ describe('triage', () => {
     expect((await store.triage(nb.id)).stale).toBe(false)
   })
 
+  it('writes found questions as tickets and defers a non-blocking one through the notebook', async () => {
+    const project = await store.createProject({ repoPath: repo })
+    const nb = await store.create({ title: 'Pay', projectId: project.id, brief: 'Pay with Apple Pay.' })
+    const [issue] = await store.saveFoundQuestions(nb.id, [{ type: 'grilling', title: 'Wallets', question: 'Which wallets?', why: 'Scope', blocking: false, options: [{ label: 'Apple', consequence: 'iOS' }, { label: 'Both', consequence: 'all' }], recommendedOption: 1 }])
+    expect(issue).toMatchObject({ file: 'issues/01-wallets.md', source: 'questions', recommended: 'B' })
+    const deferred = await store.deferIssue(nb.id, 'issues/01-wallets.md', 'Both — all')
+    expect(deferred).toMatchObject({ status: 'deferred', assumption: 'Both — all' })
+    expect((await store.require(nb.id)).docMarkdown).toContain('Assumed: Both — all (decide later)')
+    // Notebooks outside a project have no ticket files
+    const loose = await store.create({ title: 'Loose' })
+    await expect(store.saveFoundQuestions(loose.id, [])).rejects.toThrow(/into a project/)
+  })
+
   it('splits the approved plan into task tickets', async () => {
     const project = await store.createProject({ repoPath: repo })
     const nb = await store.create({ title: 'Pay', projectId: project.id })

@@ -3,6 +3,7 @@ import type { EditorCustomHandlers, EditorSuggestionMenuItem, TabsItem } from '@
 import { Extension } from '@tiptap/core'
 import type { Editor, JSONContent } from '@tiptap/core'
 import { useDebounceFn, useLocalStorage } from '@vueuse/core'
+import type { PlanIssue } from '#shared/types/issue'
 import type { Notebook, Source } from '#shared/types/notebook'
 import type { Project } from '#shared/types/project'
 import type { RiskLevel, StageKey } from '#shared/types/stages'
@@ -264,12 +265,18 @@ const editorSuggestions: EditorSuggestionMenuItem[][] = [[{
 
 const asideOpen = ref(false)
 const asideTab = ref('sources')
-const asideTabs = [
+const asideTabs = computed(() => [
   { label: 'Chat', icon: 'i-lucide-messages-square', slot: 'chat' as const, value: 'chat' },
   { label: 'Sources', icon: 'i-lucide-library', slot: 'sources' as const, value: 'sources' },
-  { label: 'Questions', icon: 'i-lucide-circle-help', slot: 'questions' as const, value: 'questions' },
+  {
+    label: 'Questions', icon: 'i-lucide-circle-help', slot: 'questions' as const, value: 'questions',
+    // Open questions, in warning colour while any blocks planning
+    ...(questions.open.value.length && {
+      badge: { label: String(questions.open.value.length), color: questions.open.value.some(q => q.blocking) ? 'warning' as const : 'neutral' as const, variant: 'subtle' as const, size: 'sm' as const }
+    })
+  },
   { label: 'Progress', icon: 'i-lucide-list-checks', slot: 'progress' as const, value: 'progress' }
-] satisfies TabsItem[]
+] satisfies TabsItem[])
 
 // Stages open on their chat
 watch(stageKey, (key) => {
@@ -328,6 +335,32 @@ async function runTriage() {
     await flushStage()
     await briefSave
   })
+}
+
+// --- Questions tab: decision cards answered without the chat ---
+const aiOffReason = computed(() => aiStatus.value?.auth === 'none' ? aiStatus.value.reason || 'AI is not configured.' : undefined)
+
+async function answerQuestion(file: string, text: string) {
+  // The map gets the decision line: save pending Brief edits first
+  await briefSave
+  const issue = await questions.answer(file, text)
+  if (!issue) return
+  toast.add({ title: 'Answer recorded', description: `${issue.title} → added to Decisions so far`, icon: 'i-lucide-check' })
+  await reloadBrief()
+}
+
+async function deferQuestion(file: string, assumption: string) {
+  await briefSave
+  const issue = await questions.defer(file, assumption)
+  if (!issue) return
+  toast.add({ title: 'Decided later', description: `Until then the plan assumes: ${assumption}`, icon: 'i-lucide-clock' })
+  await reloadBrief()
+}
+
+/** Opens the first stage's chat on this question. */
+async function discussQuestion(issue: PlanIssue) {
+  await afterTriage()
+  await sendChat(`Let's settle #${String(issue.number).padStart(2, '0')} "${issue.title}": ${issue.question ?? issue.title}`)
 }
 
 async function afterTriage() {
@@ -560,7 +593,17 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
           <template #questions>
             <QuestionsPanel
               :notebook-id="id"
+              :in-project="!!notebook.projectId"
+              :open="questions.open.value"
+              :deferred="questions.deferred.value"
+              :recording="questions.recording.value"
+              :ai-disabled-reason="aiOffReason"
+              :chat-disabled-reason="aiOffReason"
               class="pt-3"
+              @answer="answerQuestion"
+              @defer="deferQuestion"
+              @discuss="discussQuestion"
+              @found="questions.load()"
               @insert="insertQuestions"
             />
           </template>

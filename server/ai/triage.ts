@@ -5,6 +5,7 @@ import type { TriageGap, TriageResult } from '../../shared/types/triage'
 import type { AgentEvent, QueryFn } from '../agents/types'
 import { describeToolUse, readOnlyAgentOptions, resultError, toolUses } from './repo-agent'
 import { stripJsonFence } from './claude-code-model'
+import { normalizeOptions, optionFields, OPTIONS_INSTRUCTIONS } from './options'
 import { sourceDocuments } from './prompts'
 
 export const MAX_GAPS = 10
@@ -25,7 +26,8 @@ export const triageSchema = z.object({
     question: text.describe('One sharp question.'),
     why: text.describe('What planning decision depends on it.'),
     blocking: z.boolean().describe('True when planning cannot start without the answer.'),
-    recommendation: text.optional().describe('Your recommended answer, grounded in the repo or the sources.')
+    recommendation: text.optional().describe('Your recommended answer, grounded in the repo or the sources.'),
+    ...optionFields
   })),
   fog: z.array(text).describe('Areas that will need decisions later but cannot be phrased as a sharp question yet.')
 })
@@ -52,7 +54,11 @@ export function normalizeTriage(raw: unknown): TriageResult {
     if (!question || seen.has(key(question))) continue
     seen.add(key(question))
     const recommendation = g.recommendation?.trim()
-    gaps.push({ type: g.type, title: clean(g.title) || question.slice(0, 60), question, why: clean(g.why), blocking: g.blocking, ...(recommendation && { recommendation }) })
+    gaps.push({
+      type: g.type, title: clean(g.title) || question.slice(0, 60), question, why: clean(g.why), blocking: g.blocking,
+      ...(recommendation && { recommendation }),
+      ...normalizeOptions(g.options, g.recommendedOption)
+    })
   }
   gaps.sort((a, b) => Number(b.blocking) - Number(a.blocking))
   const kept = gaps.slice(0, MAX_GAPS)
@@ -97,6 +103,7 @@ const INSTRUCTIONS = `Assess the task above against the repository and answer wi
    - "grilling" when only the requester can decide; "research" when documentation or code can settle it.
    - Mark a gap blocking only when planning cannot start without it.
    - Give your recommended answer for each, grounded in what you read.
+${OPTIONS_INSTRUCTIONS}
    - Skip anything an existing ticket already asks. At most ${MAX_GAPS} gaps, most blocking first.
 5. Fog: later decisions you can see coming but cannot phrase sharply yet (they go in the map's "Not yet specified"). Keep still-relevant items from the current list.
 6. Verdict: "needs-info" when a blocking gap exists, otherwise "ready".`

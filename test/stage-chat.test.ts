@@ -158,6 +158,18 @@ describe('grilling', () => {
     expect(chips.find(c => c.kind === 'questions')).toMatchObject({ label: '2 open questions', included: true })
   })
 
+  it('shows a question\'s options by letter with the recommended one, and skips deferred questions', () => {
+    const withOptions = [
+      issue(1, { options: [{ key: 'A', label: 'Apple', consequence: 'iOS only' }, { key: 'B', label: 'Both' }], recommended: 'B' }),
+      issue(2, { status: 'deferred', assumption: 'x' })
+    ]
+    const { system } = buildStageChatContext({ notebook, stage: 'research', ...normal, sources: [], issues: withOptions })
+    const open = system.slice(system.indexOf('<open_questions>'), system.indexOf('</open_questions>'))
+    expect(open).toContain('Options:\nA. Apple — iOS only\nB. Both (recommended)')
+    expect(open).not.toContain('QUESTION-2?')
+    expect(system).toMatch(/options by letter/i)
+  })
+
   it('applies to quick plans too, and not to later stages or when nothing is open', () => {
     const quick = records('low', { quick: 'QUICK-TEXT' }, [])
     expect(buildStageChatContext({ notebook, stage: 'quick', ...quick, sources: [], issues }).system).toContain('<open_questions>')

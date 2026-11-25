@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   answerIssue,
   createFeature,
+  deferIssue,
+  writeQuestionIssues,
   listFeatures,
   readFeature,
   removeSourceFile,
@@ -256,6 +258,29 @@ describe('triage', () => {
     const again = await writeTriage(repo, 'pay', result([gap('Limits'), gap('Owner')]), [])
     expect(again.gaps.map(g => g.issue)).toEqual(['issues/01-limits.md', 'issues/02-owner.md'])
     expect(await read('pay', 'issues', '01-limits.md')).toContain('Up to 1000 EUR.')
+  })
+
+  it('deciding later defers a non-blocking ticket on an assumption the map records, and a later answer replaces it', async () => {
+    await writeTriage(repo, 'pay', result([gap('Limits', { blocking: false }), gap('Owner')]), [])
+    const issue = await deferIssue(repo, 'pay', 'issues/01-limits.md', '1000 EUR')
+    expect(issue).toMatchObject({ status: 'deferred', assumption: '1000 EUR' })
+    expect((await readFeature(repo, 'pay')).brief.markdown).toContain('- [Limits](issues/01-limits.md): Assumed: 1000 EUR (decide later)')
+    await answerIssue(repo, 'pay', 'issues/01-limits.md', '500 EUR')
+    const brief = (await readFeature(repo, 'pay')).brief.markdown
+    expect(brief).toContain('- [Limits](issues/01-limits.md): 500 EUR')
+    expect(brief).not.toContain('Assumed')
+    // Blocking questions can't be put off
+    await expect(deferIssue(repo, 'pay', 'issues/02-owner.md', 'x')).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('found questions become tickets: their own untouched ones are replaced, triage\'s and edited ones kept, repeats skipped', async () => {
+    await writeTriage(repo, 'pay', result([gap('Limits')]), [])
+    const first = await writeQuestionIssues(repo, 'pay', [gap('Limits'), gap('Wallets', { blocking: false, options: [{ label: 'Apple only', consequence: 'c1' }, { label: 'Both', consequence: 'c2' }], recommendedOption: 1 })])
+    expect(first.map(i => i.file)).toEqual(['issues/01-limits.md', 'issues/02-wallets.md'])
+    expect(await read('pay', 'issues', '02-wallets.md')).toMatch(/Recommended: B\nSource: questions/)
+    const again = await writeQuestionIssues(repo, 'pay', [gap('Refunds')])
+    expect(again.map(i => i.file)).toEqual(['issues/02-refunds.md'])
+    expect((await readdir(at('pay', 'issues'))).sort()).toEqual(['01-limits.md', '02-refunds.md'])
   })
 
   it('answering rejects anything but an existing ticket file', async () => {

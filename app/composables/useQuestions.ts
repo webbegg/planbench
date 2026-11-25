@@ -1,4 +1,4 @@
-import { openQuestions, type PlanIssue } from '#shared/types/issue'
+import { deferredQuestions, openQuestions, type PlanIssue } from '#shared/types/issue'
 
 /** The notebook's ticket files and the grilling queue (open grilling/research tickets, blocking first). */
 export function useQuestions(notebookId: string) {
@@ -7,6 +7,7 @@ export function useQuestions(notebookId: string) {
   const issues = ref<PlanIssue[]>([])
   const recording = ref<string>()
   const open = computed(() => openQuestions(issues.value))
+  const deferred = computed(() => deferredQuestions(issues.value))
   const byFile = computed(() => new Map(issues.value.map(i => [i.file, i])))
 
   async function load() {
@@ -31,6 +32,20 @@ export function useQuestions(notebookId: string) {
     }
   }
 
+  /** "Decide later": the ticket waits on an assumption the map records. */
+  async function defer(file: string, assumption: string): Promise<PlanIssue | undefined> {
+    recording.value = file
+    try {
+      const issue = await api<PlanIssue>(`${base}/defer`, { method: 'POST', body: { file, assumption } })
+      await load()
+      return issue
+    } catch (e) {
+      toast.add({ title: 'Could not put the question off', description: errorMessage(e), color: 'error' })
+    } finally {
+      recording.value = undefined
+    }
+  }
+
   const tasks = computed(() => issues.value.filter(i => i.type === 'task'))
   const creatingTasks = ref(false)
 
@@ -48,5 +63,5 @@ export function useQuestions(notebookId: string) {
     }
   }
 
-  return { issues, open, byFile, tasks, recording, creatingTasks, load, answer, createTasks }
+  return { issues, open, deferred, byFile, tasks, recording, creatingTasks, load, answer, defer, createTasks }
 }

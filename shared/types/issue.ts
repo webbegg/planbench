@@ -21,6 +21,12 @@ export interface PlanIssue {
   question?: string
   why?: string
   recommendation?: string
+  /** `## Options`: `- A. <label> — <consequence>` lines. */
+  options?: IssueOption[]
+  /** `Recommended: A`: the key of the recommended option (only when it names one). */
+  recommended?: string
+  /** `Assumption:` on a deferred ticket: what the plan assumes until someone decides. */
+  assumption?: string
   /** `Blocking: yes`: planning can't start until it is answered. */
   blocking: boolean
   answer?: string
@@ -30,12 +36,32 @@ export interface PlanIssue {
   pristine: boolean
 }
 
+export interface IssueOption {
+  /** `A`, `B`, … */
+  key: string
+  label: string
+  consequence?: string
+}
+
+/** The answer recorded when an option is picked. */
+export function optionAnswer(option: IssueOption): string {
+  return option.consequence ? `${option.label} — ${option.consequence}` : option.label
+}
+
 /** Ticket types answered while grilling (the first planning stage). */
 export const GRILLING_TYPES = ['grilling', 'research']
 
-/** Open grilling/research tickets, blocking first, then by number. */
+const byBlockingThenNumber = (a: PlanIssue, b: PlanIssue) => Number(b.blocking) - Number(a.blocking) || a.number - b.number
+const isQuestion = (i: PlanIssue) => GRILLING_TYPES.includes(i.type ?? '')
+
+/** Open grilling/research tickets, blocking first, then by number (deferred ones are not open). */
 export function openQuestions(issues: PlanIssue[]): PlanIssue[] {
   return issues
-    .filter(i => GRILLING_TYPES.includes(i.type ?? '') && i.status !== 'resolved' && i.status !== 'closed')
-    .sort((a, b) => Number(b.blocking) - Number(a.blocking) || a.number - b.number)
+    .filter(i => isQuestion(i) && i.status !== 'resolved' && i.status !== 'closed' && i.status !== 'deferred')
+    .sort(byBlockingThenNumber)
+}
+
+/** Questions someone chose to decide later; the plan runs on their `assumption` meanwhile. */
+export function deferredQuestions(issues: PlanIssue[]): PlanIssue[] {
+  return issues.filter(i => isQuestion(i) && i.status === 'deferred').sort(byBlockingThenNumber)
 }
