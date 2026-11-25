@@ -1,16 +1,34 @@
 @import "tailwindcss" theme(static);
 @import "@nuxt/ui";
 
+/* Nuxt UI theme preset "Iris" (ui.nuxt.com/theme): violet / mauve, Manrope, 0.5rem radius */
 @theme {
-  --font-sans: 'Public Sans', sans-serif;
+  --font-sans: 'Manrope', sans-serif;
+}
+
+@layer base {
+  body {
+    letter-spacing: -0.01em;
+  }
 }
 
 :root {
-  --ui-bg: white;
+  --ui-radius: 0.5rem;
+}
+
+:root, .light {
+  --ui-bg: var(--ui-color-neutral-50);
+  --ui-bg-muted: var(--ui-color-neutral-100);
+  --ui-text-inverted: var(--ui-color-neutral-50);
 }
 
 .dark {
-  --ui-bg: black;
+  --ui-text-highlighted: var(--ui-color-neutral-50);
+  --ui-bg-inverted: var(--ui-color-neutral-50);
+  --ui-border-inverted: var(--ui-color-neutral-50);
+  --ui-bg: var(--ui-color-neutral-900);
+  --ui-bg-muted: var(--ui-color-neutral-800);
+  --ui-text-inverted: var(--ui-color-neutral-900);
 }
 
 html.dark .tiptap .shiki,
