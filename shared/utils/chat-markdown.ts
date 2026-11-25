@@ -17,31 +17,39 @@ export type ChatBlock
     | { type: 'code', lang: string, text: string }
     | { type: 'rule' }
 
-const CODE = /^`([^`\n]+)`/
-const LINK = /^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/
-const STRONG = /^(\*\*|__)(?=\S)([\s\S]+?)(?<=\S)\1/
-const EM_STAR = /^\*(?=[^\s*])([^*\n]+?)(?<=\S)\*/
-const EM_UNDERSCORE = /^_(?=[^\s_])([^_\n]+?)(?<=\S)_(?![\p{L}\p{N}])/u
-const WORD_CHAR = /[\p{L}\p{N}]/u
+// Sticky (`y`) patterns run at an index without copying the text; spans stay on one line and are
+// capped, so an unclosed marker costs a bounded scan instead of reading to the end of the reply
+const CODE = /`([^`\n]{1,1000})`/y
+const LINK = /\[([^\]\n]{1,500})\]\((https?:\/\/[^\s)]{1,2000})\)/y
+const STRONG_STAR = /\*\*(?=\S)([^\n]{1,500}?)(?<=\S)\*\*/y
+const STRONG_UNDERSCORE = /__(?=\S)([^\n]{1,500}?)(?<=\S)__(?![\p{L}\p{N}_])/uy
+const EM_STAR = /\*(?=[^\s*])([^*\n]{1,500}?)(?<=\S)\*/y
+const EM_UNDERSCORE = /_(?=[^\s_])([^_\n]{1,500}?)(?<=\S)_(?![\p{L}\p{N}_])/uy
+const WORD_CHAR = /[\p{L}\p{N}_]/u
+
+function execAt(re: RegExp, text: string, i: number) {
+  re.lastIndex = i
+  return re.exec(text)
+}
 
 function matchAt(text: string, i: number): { node: ChatInline, length: number } | undefined {
-  const rest = text.slice(i)
   let m: RegExpExecArray | null
   switch (text[i]) {
     case '`':
-      if ((m = CODE.exec(rest))) return { node: { type: 'code', text: m[1]! }, length: m[0].length }
+      if ((m = execAt(CODE, text, i))) return { node: { type: 'code', text: m[1]! }, length: m[0].length }
       return undefined
     case '[':
-      if ((m = LINK.exec(rest))) return { node: { type: 'link', href: m[2]!, children: parseInline(m[1]!) }, length: m[0].length }
+      if ((m = execAt(LINK, text, i))) return { node: { type: 'link', href: m[2]!, children: parseInline(m[1]!) }, length: m[0].length }
       return undefined
     case '*':
+      if ((m = execAt(STRONG_STAR, text, i))) return { node: { type: 'strong', children: parseInline(m[1]!) }, length: m[0].length }
+      if ((m = execAt(EM_STAR, text, i))) return { node: { type: 'em', children: parseInline(m[1]!) }, length: m[0].length }
+      return undefined
     case '_':
-      if ((m = STRONG.exec(rest))) return { node: { type: 'strong', children: parseInline(m[2]!) }, length: m[0].length }
-      if (text[i] === '*' && (m = EM_STAR.exec(rest))) return { node: { type: 'em', children: parseInline(m[1]!) }, length: m[0].length }
-      // `snake_case_names` are not italics
-      if (text[i] === '_' && !(i > 0 && WORD_CHAR.test(text[i - 1]!)) && (m = EM_UNDERSCORE.exec(rest))) {
-        return { node: { type: 'em', children: parseInline(m[1]!) }, length: m[0].length }
-      }
+      // `snake_case` and `__init__` are not emphasis
+      if (i > 0 && WORD_CHAR.test(text[i - 1]!)) return undefined
+      if ((m = execAt(STRONG_UNDERSCORE, text, i))) return { node: { type: 'strong', children: parseInline(m[1]!) }, length: m[0].length }
+      if ((m = execAt(EM_UNDERSCORE, text, i))) return { node: { type: 'em', children: parseInline(m[1]!) }, length: m[0].length }
       return undefined
   }
   return undefined

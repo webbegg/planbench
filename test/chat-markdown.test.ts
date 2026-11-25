@@ -22,6 +22,13 @@ describe('parseInline', () => {
     expect(parseInline('a_b_c and 2 * 3 * 4')).toEqual([{ type: 'text', text: 'a_b_c and 2 * 3 * 4' }])
   })
 
+  it('leaves underscores inside words alone and stays fast on unclosed markers', () => {
+    expect(parseInline('my__init__file')).toEqual([{ type: 'text', text: 'my__init__file' }])
+    const started = performance.now()
+    parseChatMarkdown('**a '.repeat(10000))
+    expect(performance.now() - started).toBeLessThan(150)
+  })
+
   it('keeps raw HTML as text', () => {
     expect(parseInline('<img src=x onerror=alert(1)>')).toEqual([{ type: 'text', text: '<img src=x onerror=alert(1)>' }])
   })

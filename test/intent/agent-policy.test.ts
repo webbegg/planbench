@@ -77,6 +77,11 @@ describe('read-only tools', () => {
     }
     expect(await decide('Grep', { pattern: 'x', path: '.git/config' })).toBe('deny')
     expect(await decide('LS', { path: '.git' })).toBe('deny')
+    // Case variants (case-insensitive filesystems)
+    for (const file_path of ['.GIT/config', '.Npmrc', 'ID_RSA']) expect(await decide('Read', { file_path }), file_path).toBe('deny')
+    // Directory-wide YAML search would print .yarnrc.yml (rg searches hidden files): verify B1
+    expect(await decide('Grep', { pattern: 'Token', type: 'yaml' })).toBe('deny')
+    for (const glob of ['**/*.yml', '*.{yml,yaml}', '*.yaml']) expect(await decide('Grep', { pattern: 'Token', glob }), glob).toBe('deny')
     for (const file_path of ['src/env.ts', 'README.md', '.gitignore', 'keys.md', 'docs/.github/x.md']) {
       expect(await decide('Read', { file_path }), file_path).not.toBe('deny')
     }

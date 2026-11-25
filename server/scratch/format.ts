@@ -129,19 +129,36 @@ export function setSection(body: string, heading: string, content: string): stri
 
 const HEADING_LINE = /^#{1,6}\s+\S/
 
-/** Whole-line `<!-- -->` blocks with the heading line above them (undefined at the top). */
+const CODE_FENCE = /^\s*(?:`{3,}|~{3,})/
+
+/**
+ * Standalone `<!-- -->` blocks (nothing else on their lines, outside code fences) with the heading
+ * line above them (undefined at the top). A line such as `<!-- todo --> see below` is text, not a block.
+ */
 function commentBlocks(body: string) {
   const lines = body.split('\n')
   const blocks: { anchor?: string, lines: string[] }[] = []
   let anchor: string | undefined
+  let inFence = false
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!.trim()
+    if (CODE_FENCE.test(line)) inFence = !inFence
+    if (inFence) continue
     if (HEADING_LINE.test(line)) anchor = line
     if (!line.startsWith('<!--')) continue
-    let end = i
-    while (end < lines.length && !lines[end]!.trimEnd().endsWith('-->')) end++
+    const close = line.indexOf('-->', 4)
+    if (close >= 0) {
+      // One-line comment: only when it is the whole line
+      if (close === line.length - 3) blocks.push({ anchor, lines: [lines[i]!] })
+      continue
+    }
+    let end = i + 1
+    while (end < lines.length && !lines[end]!.includes('-->')) end++
     if (end === lines.length) break
-    blocks.push({ anchor, lines: lines.slice(i, end + 1) })
+    // Multi-line comment: its closing line must end with the `-->`
+    if (lines[end]!.trimEnd().endsWith('-->') && lines[end]!.indexOf('-->') === lines[end]!.trimEnd().length - 3) {
+      blocks.push({ anchor, lines: lines.slice(i, end + 1) })
+    }
     i = end
   }
   return blocks
@@ -165,12 +182,10 @@ export function keepCommentLines(previous: string, next: string): string {
     .sort((a, b) => b.at - a.at)
   for (const { at, blocks } of inserts) {
     const comment = blocks.flatMap((b, i) => (i ? ['', ...b] : b))
-    if (at < 0) {
-      lines.splice(0, 0, ...comment, '')
-      continue
-    }
-    const followedByBlank = (lines[at + 1] ?? '').trim() === ''
-    lines.splice(at + 1, 0, '', ...comment, ...(followedByBlank ? [] : ['']))
+    // Exactly one blank line on each side, however many the editor left there
+    let blanks = 0
+    while (at + 1 + blanks < lines.length && lines[at + 1 + blanks]!.trim() === '') blanks++
+    lines.splice(at + 1, blanks, ...(at < 0 ? [] : ['']), ...comment, '')
   }
   return lines.join('\n')
 }

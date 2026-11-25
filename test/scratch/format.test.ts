@@ -163,6 +163,21 @@ describe('keepCommentLines (the editor drops <!-- --> lines)', () => {
     expect(keepCommentLines('## A\n\nx\n', '## A\n\ny\n')).toBe('## A\n\ny\n')
   })
 
+  it('never treats text after a comment as part of it, and stays stable over repeated saves (verify B2)', () => {
+    let disk = '## A\n\n<!-- todo --> see below\n\nPara one\n\n## B\n\nPara two\n\n<!-- guide -->\n'
+    const fromEditor = (text: string) => text.split('\n').filter(l => !l.trim().startsWith('<!--')).join('\n')
+    const first = keepCommentLines(disk, fromEditor(disk))
+    for (let i = 0; i < 4; i++) disk = keepCommentLines(disk, fromEditor(disk))
+    expect(disk).toBe(first)
+    expect(disk.match(/Para one/g)).toHaveLength(1)
+    expect(disk).toContain('## B\n\n<!-- guide -->\n')
+  })
+
+  it('ignores comment-looking lines inside code blocks', () => {
+    const before = '## Design\n\n```html\n<!-- old example -->\n<div></div>\n```\n'
+    expect(keepCommentLines(before, '## Design\n\n```html\n<div></div>\n```\n')).toBe('## Design\n\n```html\n<div></div>\n```\n')
+  })
+
   it('keeps multi-line comments whole', () => {
     expect(keepCommentLines('## A\n\n<!--\nguide\n-->\n\nx\n', '## A\n\ny\n')).toBe('## A\n\n<!--\nguide\n-->\n\ny\n')
   })
