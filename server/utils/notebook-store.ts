@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
-import { basename, isAbsolute, normalize } from 'node:path'
+import { homedir } from 'node:os'
+import { basename, isAbsolute, join, normalize } from 'node:path'
 import type { JSONContent } from '@tiptap/core'
 import type { Storage } from 'unstorage'
 import type { Notebook, Source } from '../../shared/types/notebook'
@@ -12,6 +13,7 @@ import { defaultBrigadevRoot, ProgressDocError, resolveBrigadevDoc } from '../pr
 import type { TriageResult, TriageView } from '../../shared/types/triage'
 import { stageFingerprint, triageInputFingerprint } from '../scratch/fingerprint'
 import * as scratch from '../scratch/store'
+import { CloneError, cloneDestination, cloneRepo as gitClone, parseRemoteUrl, type RemoteRepo } from '../projects/clone'
 
 /** Validation or lookup failure the API turns into a 4xx. */
 export class NotebookError extends Error {
@@ -106,12 +108,18 @@ interface DocCache {
 export interface NotebookStoreOptions {
   /** Folder `progressDoc` must live in (default `~/.brigadev`). */
   brigadevRoot?: string
+  /** Where remote repositories are cloned (default `~/.artifactos/repos`). */
+  cloneRoot?: string
+  /** Clones a remote into a folder; tests replace git. */
+  cloneRepo?: (remote: RemoteRepo, dest: string) => Promise<{ dest: string, reused: boolean }>
 }
 
 type Loaded = { idx: Notebook, files?: { repoPath: string, feature: scratch.ScratchFeature } }
 
 export function createNotebookStore(storage: Storage, options: NotebookStoreOptions = {}) {
   const brigadevRoot = options.brigadevRoot || defaultBrigadevRoot()
+  const cloneRoot = options.cloneRoot || join(homedir(), '.artifactos', 'repos')
+  const clone = options.cloneRepo ?? ((remote: RemoteRepo, dest: string) => gitClone(remote, dest))
   const projectKey = (id: string) => `projects:${id}`
   const nbKey = (id: string) => `notebooks:${id}`
   const srcPrefix = (notebookId: string) => `sources:${notebookId}`
@@ -141,7 +149,7 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
     return items.filter((p): p is Project => !!p).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
   }
 
-  async function createProject(input: ProjectInput) {
+  async function createProject(input: ProjectInput & { remoteUrl?: string }) {
     const repoPath = await validateRepoPath(input.repoPath)
     if (!repoPath) throw new NotebookError('repoPath is required')
     if ((await listProjects()).some(p => p.repoPath === repoPath)) throw new NotebookError('This repository is already a project', 409)
@@ -149,10 +157,34 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
       id: randomUUID(),
       name: input.name?.trim().slice(0, 200) || basename(repoPath),
       repoPath,
+      ...(input.remoteUrl && { remoteUrl: input.remoteUrl }),
       createdAt: new Date().toISOString()
     }
     await storage.setItem(projectKey(project.id), project)
     return project
+  }
+
+  /**
+   * Clones an https/SSH remote under the clone root (`<root>/<host>/<owner>/<repo>`) and makes it
+   * a project. An existing clone of the same remote is reused; a URL that is already a project is refused.
+   */
+  async function cloneProject(input: { remoteUrl: string, name?: string }) {
+    let remote: RemoteRepo
+    try {
+      remote = parseRemoteUrl(input.remoteUrl)
+    } catch (err) {
+      if (err instanceof CloneError) throw new NotebookError(err.message, err.status)
+      throw err
+    }
+    const dest = cloneDestination(cloneRoot, remote)
+    if ((await listProjects()).some(p => p.repoPath === dest)) throw new NotebookError('This repository is already a project', 409)
+    try {
+      await clone(remote, dest)
+    } catch (err) {
+      if (err instanceof CloneError) throw new NotebookError(err.message, err.status)
+      throw err
+    }
+    return createProject({ repoPath: dest, name: input.name || remote.name, remoteUrl: remote.url })
   }
 
   /** Forgets the project and its notebooks in the app; the repo's files are left alone. */
@@ -623,7 +655,7 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
 
   return {
     brigadevRoot,
-    listProjects, getProject, requireProject, createProject, removeProject, syncProject, adoptLegacyNotebooks,
+    listProjects, getProject, requireProject, createProject, cloneProject, removeProject, syncProject, adoptLegacyNotebooks,
     list, get, require, create, update, remove,
     stages, saveStage, approveStage, revokeStage,
     chatMessages, appendChatMessage, clearChat,

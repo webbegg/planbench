@@ -24,6 +24,10 @@ export default defineNuxtConfig({
     progress: {
       brigadevRoot: ''
     },
+    // Where "Clone from URL" puts repositories (NUXT_PROJECTS_CLONE_ROOT); empty = ~/.artifactos/repos
+    projects: {
+      cloneRoot: ''
+    },
     // Override with NUXT_AI_FAST_MODEL / NUXT_AI_MODEL / NUXT_AI_AGENT_MODEL
     ai: {
       // NUXT_AI_AUTH: auto (API key if ANTHROPIC_API_KEY is set, else off) | api-key | claude-code | none.

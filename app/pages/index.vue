@@ -16,13 +16,20 @@ const adoptable = computed(() => unassigned.value.filter(n => n.repoPath))
 const planCount = (project: Project) => notebooks.value.filter(n => n.projectId === project.id).length
 
 const open = ref(false)
-const form = reactive({ repoPath: '', name: '' })
+const form = reactive({ origin: 'local' as 'local' | 'remote', repoPath: '', remoteUrl: '', name: '' })
+const originTabs = [
+  { label: 'Local folder', value: 'local', icon: 'i-lucide-folder' },
+  { label: 'Clone from URL', value: 'remote', icon: 'i-lucide-git-branch' }
+]
 const creating = ref(false)
+const canCreate = computed(() => form.origin === 'local' ? !!form.repoPath.trim() : !!form.remoteUrl.trim())
 
 async function createProject() {
   creating.value = true
   try {
-    const project = await api<Project>('/api/projects', { method: 'POST', body: { repoPath: form.repoPath.trim(), name: form.name.trim() || undefined } })
+    const name = form.name.trim() || undefined
+    const body = form.origin === 'local' ? { repoPath: form.repoPath.trim(), name } : { remoteUrl: form.remoteUrl.trim(), name }
+    const project = await api<Project>('/api/projects', { method: 'POST', body })
     open.value = false
     await navigateTo(`/projects/${project.id}`)
   } catch (error) {
@@ -185,7 +192,15 @@ async function removeNotebook(nb: NotebookSummary) {
           class="space-y-4"
           @submit.prevent="createProject"
         >
+          <UTabs
+            v-model="form.origin"
+            :items="originTabs"
+            :content="false"
+            size="sm"
+            class="w-full"
+          />
           <UFormField
+            v-if="form.origin === 'local'"
             label="Repository"
             required
             help="Absolute path. Plans are read from and written to <repo>/.scratch/<plan>/."
@@ -198,8 +213,21 @@ async function removeNotebook(nb: NotebookSummary) {
             />
           </UFormField>
           <UFormField
+            v-else
+            label="Repository URL"
+            required
+            help="https:// or SSH (git@host:owner/repo.git). Cloned into ~/.artifactos/repos/<host>/<owner>/<repo>; private repos need your git credential helper or SSH key."
+          >
+            <UInput
+              v-model="form.remoteUrl"
+              placeholder="https://github.com/acme/shop.git"
+              class="w-full"
+              autofocus
+            />
+          </UFormField>
+          <UFormField
             label="Name"
-            help="Defaults to the folder name."
+            :help="form.origin === 'local' ? 'Defaults to the folder name.' : 'Defaults to the repository name.'"
           >
             <UInput
               v-model="form.name"
@@ -209,9 +237,9 @@ async function removeNotebook(nb: NotebookSummary) {
           <div class="flex justify-end">
             <UButton
               type="submit"
-              label="Add"
+              :label="form.origin === 'local' ? 'Add' : creating ? 'Cloning…' : 'Clone and add'"
               :loading="creating"
-              :disabled="!form.repoPath.trim()"
+              :disabled="!canCreate"
             />
           </div>
         </form>

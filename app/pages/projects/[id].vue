@@ -95,6 +95,12 @@ async function forgetProject() {
           <p class="text-muted text-sm truncate">
             {{ data.project.repoPath }}/.scratch/
           </p>
+          <p
+            v-if="data.project.remoteUrl"
+            class="text-dimmed text-xs truncate"
+          >
+            Cloned from {{ data.project.remoteUrl }}
+          </p>
         </div>
         <div class="flex gap-2 shrink-0">
           <UButton

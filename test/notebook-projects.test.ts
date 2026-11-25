@@ -40,6 +40,26 @@ describe('projects', () => {
   })
 })
 
+describe('projects cloned from a remote', () => {
+  it('clones under the clone root, records the remote, and reuses the clone for the same URL', async () => {
+    const cloneRoot = join(repo, 'clones')
+    const cloned: string[] = []
+    const cloner = createNotebookStore(storage, {
+      cloneRoot,
+      cloneRepo: async (remote, dest) => {
+        cloned.push(remote.url)
+        await mkdir(dest, { recursive: true })
+        return { dest, reused: false }
+      }
+    })
+    const project = await cloner.cloneProject({ remoteUrl: 'https://github.com/acme/shop.git' })
+    expect(project).toMatchObject({ name: 'shop', repoPath: join(cloneRoot, 'github.com', 'acme', 'shop'), remoteUrl: 'https://github.com/acme/shop.git' })
+    await expect(cloner.cloneProject({ remoteUrl: 'https://github.com/acme/shop.git' })).rejects.toMatchObject({ status: 409 })
+    expect(cloned).toHaveLength(1)
+    await expect(cloner.cloneProject({ remoteUrl: 'file:///etc' })).rejects.toBeInstanceOf(NotebookError)
+  })
+})
+
 describe('notebooks in a project', () => {
   async function setup() {
     const project = await store.createProject({ repoPath: repo })
