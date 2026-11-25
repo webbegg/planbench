@@ -1,7 +1,9 @@
 import type { H3Event } from 'h3'
 import type { ZodType } from 'zod'
 import type { StageKey } from '../../shared/types/stages'
-import { isStageKey } from '../../shared/utils/stages'
+import type { StageChatResponse } from '../../shared/types/stage-chat'
+import { isStageKey, stagesFor, STAGE_INFO } from '../../shared/utils/stages'
+import { buildStageChatContext } from '../ai/stage-chat'
 import type { NotebookStore } from './notebook-store'
 
 let store: NotebookStore | undefined
@@ -37,6 +39,25 @@ export function getStageParam(event: H3Event): StageKey {
 export async function stagesResponse(id: string) {
   const { risk, states } = await withStoreErrors(() => useNotebookStore().stages(id))
   return { risk, states }
+}
+
+/** Everything a stage chat needs about a notebook; 400 when the stage is not in its pipeline. */
+export async function loadStageChat(id: string, stage: StageKey) {
+  const store = useNotebookStore()
+  return withStoreErrors(async () => {
+    const [notebook, ctx, sources] = await Promise.all([store.require(id), store.stages(id), store.listSources(id)])
+    if (!stagesFor(ctx.risk).includes(stage)) {
+      throw new NotebookError(`${STAGE_INFO[stage].label} is not part of the ${ctx.risk}-risk pipeline`)
+    }
+    return { store, notebook, sources, risk: ctx.risk, states: ctx.states, state: ctx.states.find(s => s.key === stage)! }
+  })
+}
+
+/** A stage's chat thread plus the context chips (computed without a selection). */
+export async function stageChatResponse(id: string, stage: StageKey): Promise<StageChatResponse> {
+  const { store, notebook, sources, risk, states } = await loadStageChat(id, stage)
+  const { chips } = buildStageChatContext({ notebook, stage, risk, states, sources })
+  return { messages: await store.chatMessages(id, stage), chips }
 }
 
 export function readBodyWith<T>(event: H3Event, schema: ZodType<T>) {

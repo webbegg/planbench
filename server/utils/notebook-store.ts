@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises'
 import { isAbsolute, normalize } from 'node:path'
 import type { Storage } from 'unstorage'
 import type { Notebook, Source } from '../../shared/types/notebook'
+import type { StageChatMessage } from '../../shared/types/stage-chat'
 import type { RiskLevel, StageKey, StageRecord } from '../../shared/types/stages'
 import { approvalBinding, computeStageStates, isRiskLevel, stagesFor, STAGE_INFO } from '../../shared/utils/stages'
 import { defaultBrigadevRoot, ProgressDocError, resolveBrigadevDoc } from '../progress/brigadev'
@@ -68,9 +69,13 @@ export type StageInput = Pick<StageRecord, 'docMarkdown'> & Partial<Pick<StageRe
 export type SourceInput = Omit<Source, 'id' | 'notebookId' | 'fetchedAt'> & { fetchedAt?: string }
 export type SourcePatch = Partial<Omit<Source, 'id' | 'notebookId'>>
 
+/** Newest chat messages kept per notebook and stage. */
+export const MAX_CHAT_MESSAGES = 200
+
 /**
  * Notebook persistence behind a small interface so the local fs driver can be
- * swapped for a hosted backend later. Keys: `notebooks:<id>`, `sources:<notebookId>:<id>`.
+ * swapped for a hosted backend later. Keys: `notebooks:<id>`, `sources:<notebookId>:<id>`,
+ * `stages:<notebookId>:<stage>`, `chat:<notebookId>:<stage>`.
  */
 export interface NotebookStoreOptions {
   /** Folder `progressDoc` must live in (default `~/.brigadev`). */
@@ -84,6 +89,9 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
   const srcKey = (notebookId: string, id: string) => `${srcPrefix(notebookId)}:${id}`
   const stagePrefix = (notebookId: string) => `stages:${notebookId}`
   const stageKey = (notebookId: string, key: StageKey) => `${stagePrefix(notebookId)}:${key}`
+
+  const chatPrefix = (notebookId: string) => `chat:${notebookId}`
+  const chatKey = (notebookId: string, key: StageKey) => `${chatPrefix(notebookId)}:${key}`
 
   async function get(id: string) {
     return (await storage.getItem<Notebook>(nbKey(id))) ?? undefined
@@ -215,9 +223,26 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
   async function remove(id: string) {
     const stageKeys = await storage.getKeys(stagePrefix(id))
     await Promise.all(stageKeys.map(k => storage.removeItem(k)))
+    const chatKeys = await storage.getKeys(chatPrefix(id))
+    await Promise.all(chatKeys.map(k => storage.removeItem(k)))
     const keys = await storage.getKeys(srcPrefix(id))
     await Promise.all(keys.map(k => storage.removeItem(k)))
     await storage.removeItem(nbKey(id))
+  }
+
+  async function chatMessages(notebookId: string, key: StageKey) {
+    return (await storage.getItem<StageChatMessage[]>(chatKey(notebookId, key))) ?? []
+  }
+
+  /** Appends to a stage's chat thread (newest `MAX_CHAT_MESSAGES` kept) and returns the thread. */
+  async function appendChatMessage(notebookId: string, key: StageKey, message: StageChatMessage) {
+    const messages = [...await chatMessages(notebookId, key), message].slice(-MAX_CHAT_MESSAGES)
+    await storage.setItem(chatKey(notebookId, key), messages)
+    return messages
+  }
+
+  async function clearChat(notebookId: string, key: StageKey) {
+    await storage.removeItem(chatKey(notebookId, key))
   }
 
   async function listSources(notebookId: string) {
@@ -249,7 +274,7 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
     await storage.removeItem(srcKey(notebookId, id))
   }
 
-  return { brigadevRoot, list, get, require, create, update, remove, stages, saveStage, approveStage, revokeStage, listSources, getSource, addSource, updateSource, removeSource }
+  return { brigadevRoot, list, get, require, create, update, remove, stages, saveStage, approveStage, revokeStage, chatMessages, appendChatMessage, clearChat, listSources, getSource, addSource, updateSource, removeSource }
 }
 
 export type NotebookStore = ReturnType<typeof createNotebookStore>
