@@ -27,7 +27,11 @@ const props = defineProps<{
   issues?: Map<string, PlanIssue>
   /** Ticket file whose answer is being saved. */
   recording?: string
+  /** Project repository name; the chat can read it (read-only) when `readRepo` is on. */
+  repoName?: string
 }>()
+
+const readRepo = defineModel<boolean>('readRepo', { default: true })
 
 const emit = defineEmits<{
   send: [message: string, selection?: string]
@@ -87,6 +91,7 @@ const chipIcon: Record<ContextChip['kind'], string> = {
   sources: 'i-lucide-library',
   selection: 'i-lucide-text-select',
   questions: 'i-lucide-message-circle-question',
+  repo: 'i-lucide-folder-git-2',
   downstream: 'i-lucide-lock'
 }
 
@@ -316,7 +321,7 @@ function proposalState(message: StageChatMessage) {
             name="i-lucide-loader"
             class="size-3 animate-spin"
           />
-          {{ live?.pending || live?.edits.length || live?.answers.length ? 'Drafting changes…' : 'Thinking…' }}
+          {{ live?.pending || live?.edits.length || live?.answers.length ? 'Drafting changes…' : repoName && readRepo ? 'Reading the repository and thinking…' : 'Thinking…' }}
         </p>
       </div>
     </div>
@@ -369,6 +374,14 @@ function proposalState(message: StageChatMessage) {
           size="xs"
           :disabled="sending"
           @click="emit('clear')"
+        />
+        <USwitch
+          v-if="repoName"
+          v-model="readRepo"
+          size="xs"
+          label="Read repo"
+          :disabled="sending"
+          :title="`Answer with read-only lookups in ${repoName} (slower)`"
         />
         <UButton
           icon="i-lucide-text-select"

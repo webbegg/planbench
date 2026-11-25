@@ -2,8 +2,9 @@
 import type { EditorCustomHandlers, EditorSuggestionMenuItem, TabsItem } from '@nuxt/ui'
 import { Extension } from '@tiptap/core'
 import type { Editor, JSONContent } from '@tiptap/core'
-import { useDebounceFn } from '@vueuse/core'
+import { useDebounceFn, useLocalStorage } from '@vueuse/core'
 import type { Notebook, Source } from '#shared/types/notebook'
+import type { Project } from '#shared/types/project'
 import type { RiskLevel, StageKey } from '#shared/types/stages'
 import type { StageChatMessage, StageAnswer } from '#shared/types/stage-chat'
 import { parseAssistantReply } from '#shared/utils/stage-edits'
@@ -139,7 +140,14 @@ function insertQuestions(questions: string[]) {
 
 // --- Side chat: context per stage, AI edits shown as inline suggestions ---
 const aiStatus = useAiStatus()
-const chat = useStageChat(id, stageKey)
+// Project notebooks answer through a read-only agent in the repo unless the user turns it off
+const readRepo = useLocalStorage('artifactos:chat-read-repo', true)
+const chat = useStageChat(id, stageKey, readRepo)
+const chatProject = ref<Project>()
+onMounted(async () => {
+  if (!notebook.value?.projectId) return
+  chatProject.value = (await api<{ project: Project }>(`/api/projects/${notebook.value.projectId}`).catch(() => undefined))?.project
+})
 const chatSelection = ref<string>()
 const pendingSuggestions = ref<Suggestion[]>([])
 const failedByMessage = ref<Record<string, number>>({})
@@ -502,6 +510,7 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
           <template #chat>
             <StageChatPanel
               v-model:selection="chatSelection"
+              v-model:read-repo="readRepo"
               class="h-[calc(100vh-var(--ui-header-height)-6rem)] pt-3"
               :messages="chat.messages.value"
               :chips="chat.chips.value"
@@ -513,6 +522,7 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
               :open-questions="chatQuestions"
               :issues="questions.byFile.value"
               :recording="questions.recording.value"
+              :repo-name="chatProject?.name"
               @send="sendChat"
               @record-answer="recordAnswer"
               @stop="chat.stop()"

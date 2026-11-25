@@ -1,17 +1,16 @@
-import type { HookCallback, Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import type { Source } from '../../shared/types/notebook'
 import type { TriageGap, TriageResult } from '../../shared/types/triage'
 import type { IntentEvent, QueryFn } from '../intent/build'
-import { createToolPolicy, type ToolPolicy } from '../intent/agent-policy'
+import { describeToolUse, readOnlyAgentOptions, resultError, toolUses } from './repo-agent'
 import { stripJsonFence } from './claude-code-model'
 import { sourceDocuments } from './prompts'
 
 export const MAX_GAPS = 10
 const MAX_TURNS = 40
-const TOOLS = ['Read', 'Grep', 'Glob']
+/** The SDK's channel for the `outputFormat` answer, not a repository tool. */
 const STRUCTURED_OUTPUT_TOOL = 'StructuredOutput'
-const DISALLOWED_TOOLS = ['Bash', 'BashOutput', 'KillShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task']
 
 const text = z.string()
 export const triageSchema = z.object({
@@ -125,16 +124,6 @@ export interface RunTriageOptions {
   signal: AbortSignal
 }
 
-function policyHook(policy: ToolPolicy): HookCallback {
-  return async (input, _id, { signal }) => {
-    if (input.hook_event_name !== 'PreToolUse') return {}
-    const toolInput = (input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {}) as Record<string, unknown>
-    const decision = await policy(input.tool_name, toolInput, { signal })
-    if (decision.behavior === 'allow') return {}
-    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: decision.message } }
-  }
-}
-
 /** JSON Schema for the CLI's `--json-schema`, which rejects zod's default draft 2020-12 `$schema` reference. */
 function outputSchema() {
   const { $schema: _meta, ...schema } = z.toJSONSchema(triageSchema, { target: 'draft-7' }) as Record<string, unknown>
@@ -156,14 +145,6 @@ function parseAnswer(result: Record<string, unknown>) {
 /** Runs the read-only triage agent in the repository and returns its validated assessment. */
 export async function runTriage({ repoPath, input, model, query, claudeCodePath, onEvent, signal }: RunTriageOptions): Promise<TriageResult> {
   const emit = (kind: IntentEvent['kind'], text: string) => onEvent({ at: new Date().toISOString(), kind, text })
-  const base = createToolPolicy({ repoPath })
-  const policy: ToolPolicy = async (name, toolInput, options) => {
-    // The SDK's channel for the `outputFormat` answer, not a repository tool
-    if (name === STRUCTURED_OUTPUT_TOOL) return { behavior: 'allow', updatedInput: toolInput }
-    const decision = await base(name, toolInput, options)
-    if (decision.behavior === 'deny') emit('denied', decision.message)
-    return decision
-  }
   const { systemAppend, prompt } = buildTriagePrompt(input)
 
   const abortController = new AbortController()
@@ -172,23 +153,12 @@ export async function runTriage({ repoPath, input, model, query, claudeCodePath,
   else signal.addEventListener('abort', onAbort, { once: true })
 
   const options: Options = {
-    cwd: repoPath,
-    model,
-    systemPrompt: { type: 'preset', preset: 'claude_code', append: systemAppend },
-    tools: TOOLS,
-    disallowedTools: DISALLOWED_TOOLS,
-    // No filesystem settings or MCP servers: a repo's .claude/settings.json could add hooks or allow rules
-    settingSources: [],
-    strictMcpConfig: true,
-    mcpServers: {},
-    canUseTool: policy,
-    hooks: { PreToolUse: [{ hooks: [policyHook(policy)], onFailure: 'block' }] },
-    permissionMode: 'default',
-    outputFormat: { type: 'json_schema', schema: outputSchema() },
-    persistSession: false,
-    maxTurns: MAX_TURNS,
-    abortController,
-    ...(claudeCodePath ? { pathToClaudeCodeExecutable: claudeCodePath } : {})
+    ...readOnlyAgentOptions({
+      repoPath, model, systemAppend, abortController, claudeCodePath, maxTurns: MAX_TURNS,
+      allowTools: [STRUCTURED_OUTPUT_TOOL],
+      onDenied: message => emit('denied', message)
+    }),
+    outputFormat: { type: 'json_schema', schema: outputSchema() }
   }
 
   let result: Record<string, unknown> | undefined
@@ -197,13 +167,8 @@ export async function runTriage({ repoPath, input, model, query, claudeCodePath,
       const m = message as SDKMessage & Record<string, unknown>
       if (m.type === 'system' && m.subtype === 'init') emit('status', `Triage started (${String(m.model)})`)
       else if (m.type === 'assistant') {
-        const content = (m.message as { content?: unknown } | undefined)?.content
-        for (const block of Array.isArray(content) ? content : []) {
-          const b = block as { type?: string, name?: string, input?: Record<string, unknown> }
-          if (b.type !== 'tool_use' || !b.name) continue
-          const i = b.input ?? {}
-          const target = [i.file_path, i.pattern, i.path].find(v => typeof v === 'string') as string | undefined
-          emit('tool', target ? `${b.name} ${target.startsWith(repoPath) ? target.slice(repoPath.length + 1) || '.' : target}` : b.name)
+        for (const use of toolUses(m)) {
+          if (use.name !== STRUCTURED_OUTPUT_TOOL) emit('tool', describeToolUse(repoPath, use.name, use.input))
         }
       } else if (m.type === 'result') result = m
     }
@@ -212,10 +177,8 @@ export async function runTriage({ repoPath, input, model, query, claudeCodePath,
   }
 
   if (!result) throw new Error('Triage ended without a result')
-  if (result.subtype !== 'success' || result.is_error) {
-    const errors = Array.isArray(result.errors) && result.errors.length ? (result.errors as string[]).join('; ') : (typeof result.result === 'string' ? result.result : '')
-    throw new Error(`Triage stopped: ${String(result.subtype)}${errors ? ` (${errors})` : ''}`)
-  }
+  const failure = resultError(result)
+  if (failure) throw new Error(`Triage stopped: ${failure}`)
   const assessment = parseAnswer(result)
   emit('result', `Triage finished: ${assessment.verdict}, ${assessment.risk} risk, ${assessment.gaps.length} gap${assessment.gaps.length === 1 ? '' : 's'}`)
   return assessment

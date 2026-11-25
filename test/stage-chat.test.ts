@@ -104,6 +104,33 @@ describe('buildStageChatContext', () => {
   })
 })
 
+describe('repository', () => {
+  const repo = { name: 'shop', files: [{ path: 'AGENTS.md', text: 'GUIDE-TEXT: use pnpm' }], canRead: true }
+
+  it('adds the repo guides and a repo chip, and teaches read-only lookups', () => {
+    const { system, chips } = buildStageChatContext({ notebook, stage: 'spec', ...normal, sources: [], repo })
+    expect(system).toContain('<repository name="shop">')
+    expect(system).toContain('GUIDE-TEXT: use pnpm')
+    expect(system.indexOf('<repository')).toBeLessThan(system.indexOf('<rules>'))
+    expect(system).toMatch(/Read, Grep and Glob/)
+    expect(chips.find(c => c.kind === 'repo')).toMatchObject({ label: 'shop', included: true, note: expect.stringMatching(/read-only/) })
+  })
+
+  it('still withholds later stages', () => {
+    const { system, chips } = buildStageChatContext({ notebook, stage: 'spec', ...normal, sources: [], repo })
+    expect(system).not.toContain('DESIGN-TEXT-LATER')
+    expect(system).not.toContain('PLAN-TEXT-LATER')
+    expect(chips.filter(c => c.kind === 'downstream').every(c => !c.included)).toBe(true)
+  })
+
+  it('without reads, sends only the guides and says so', () => {
+    const { system, chips } = buildStageChatContext({ notebook, stage: 'spec', ...normal, sources: [], repo: { ...repo, canRead: false } })
+    expect(system).toContain('GUIDE-TEXT')
+    expect(system).not.toMatch(/Read, Grep and Glob/)
+    expect(chips.find(c => c.kind === 'repo')?.note).toMatch(/guides only/i)
+  })
+})
+
 describe('grilling', () => {
   const issue = (n: number, patch: Partial<PlanIssue> = {}): PlanIssue => ({
     file: `issues/0${n}-q${n}.md`, number: n, title: `Q${n}`, type: 'grilling', status: 'open', source: 'triage',

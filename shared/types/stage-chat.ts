@@ -11,7 +11,7 @@ export interface StageChatMessage {
   baseFingerprint?: string
 }
 
-export type ContextChipKind = 'brief' | 'upstream' | 'stage' | 'sources' | 'selection' | 'questions' | 'downstream'
+export type ContextChipKind = 'brief' | 'upstream' | 'stage' | 'sources' | 'selection' | 'questions' | 'repo' | 'downstream'
 
 /** One piece of context the chat sends (or deliberately withholds) for a stage. */
 export interface ContextChip {

@@ -23,6 +23,8 @@ export interface StageChatContextInput {
   selection?: string
   /** The feature's tickets; the open grilling/research ones are worked through in the first stage. */
   issues?: PlanIssue[]
+  /** Project repository: its guide files, and whether this turn may read it (read-only agent). */
+  repo?: { name: string, files: { path: string, text: string }[], canRead: boolean }
 }
 
 export interface StageChatContext {
@@ -65,7 +67,12 @@ const GRILLING_RULES = [
   'When a recorded answer is a finding this stage should hold, also propose an edit that records it in the document.'
 ]
 
-function rules(stage: StageKey, hasSelection: boolean, grilling: boolean) {
+const REPO_RULES = [
+  'You can read the project repository with Read, Grep and Glob (read-only). Look things up when the answer depends on the code instead of guessing; read only what the question needs.',
+  'Cite code as `path:line`. Your final message is the reply: keep tool chatter out of it.'
+]
+
+function rules(stage: StageKey, hasSelection: boolean, grilling: boolean, canRead: boolean) {
   const info = STAGE_INFO[stage]
   const boundary = STAGE_BOUNDARY[stage]
   const lines = [
@@ -78,6 +85,7 @@ function rules(stage: StageKey, hasSelection: boolean, grilling: boolean) {
     'Mark guesses and unverified claims with [ASSUMPTION].',
     'Cite sources as [src:<id>] using the ids in <documents>.'
   ]
+  if (canRead) lines.push(...REPO_RULES)
   if (grilling) lines.push(...GRILLING_RULES)
   if (hasSelection) lines.push('The user attached a selection from the document: focus your answer and edits on it.')
   return `<rules>\n${lines.map(line => `- ${line}`).join('\n')}\n</rules>`
@@ -118,6 +126,19 @@ export function buildStageChatContext(input: StageChatContextInput): StageChatCo
     chips.push({ kind: 'sources', label: `${sources.length} sources`, included: true, tokens: tokens(renderedSources) })
   }
 
+  const { repo } = input
+  if (repo) {
+    const guides = repo.files.map(f => `<file path="${f.path}">\n${f.text}\n</file>`).join('\n')
+    parts.push(section('repository', guides || '(no AGENTS.md, CLAUDE.md or CONTEXT.md)', ` name="${repo.name.replace(/"/g, '')}"`))
+    chips.push({
+      kind: 'repo',
+      label: repo.name,
+      included: true,
+      tokens: tokens(guides),
+      note: repo.canRead ? `${repo.files.map(f => f.path).join(', ') || 'No guide files'} + read-only lookups` : 'Repo guides only (reading is off)'
+    })
+  }
+
   if (open.length) {
     const list = questionList(open)
     parts.push(section('open_questions', list))
@@ -136,7 +157,7 @@ export function buildStageChatContext(input: StageChatContextInput): StageChatCo
   }
 
   const role = `You are a planning partner helping the user write the "${info.label}" stage of a software plan. The question this stage answers: "${info.question}"`
-  const system = [parts.join('\n\n'), role, rules(stage, !!selection, open.length > 0)].join('\n\n')
+  const system = [parts.join('\n\n'), role, rules(stage, !!selection, open.length > 0, !!repo?.canRead)].join('\n\n')
   return { system, chips }
 }
 
