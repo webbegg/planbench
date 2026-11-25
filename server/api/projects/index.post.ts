@@ -1,14 +1,17 @@
+import { homedir } from 'node:os'
 import { z } from 'zod'
+import type { AddProjectResponse } from '../../../shared/types/project'
+import { expandHome } from '../../projects/local'
 
-const name = z.string().max(200).optional()
-const body = z.union([
-  z.object({ repoPath: z.string().min(1), name }).strict(),
-  z.object({ remoteUrl: z.string().min(1).max(500), name }).strict()
-])
+const body = z.object({
+  repoPath: z.string().min(1).max(4096),
+  name: z.string().max(200).optional(),
+  /** Run `git init` first when the folder is not a repository yet. */
+  init: z.boolean().optional()
+}).strict()
 
-/** Adds a project from a local repository folder, or clones an https/SSH remote first. */
-export default defineEventHandler(async (event) => {
+/** Adds a local repository folder as a project, or returns the project that already uses it. */
+export default defineEventHandler(async (event): Promise<AddProjectResponse> => {
   const input = await readBodyWith(event, body)
-  const store = useNotebookStore()
-  return withStoreErrors(() => 'remoteUrl' in input ? store.cloneProject(input) : store.createProject(input))
+  return withStoreErrors(() => useNotebookStore().addLocalProject({ ...input, repoPath: expandHome(input.repoPath.trim(), homedir()) }))
 })

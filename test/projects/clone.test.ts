@@ -2,7 +2,56 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CloneError, cloneDestination, cloneRepo, parseRemoteUrl, type GitRunner } from '../../server/projects/clone'
+import { classifyGitFailure, CloneError, cloneDestination, cloneRepo, gitEnv, parseCloneProgress, parseRemoteUrl, type GitRunner } from '../../server/projects/clone'
+import { normalizeRemoteInput } from '../../shared/utils/remote-url'
+
+describe('normalizeRemoteInput', () => {
+  it('turns owner/repo shorthand and repository page URLs into clone URLs', () => {
+    expect(normalizeRemoteInput('acme/shop')).toBe('https://github.com/acme/shop.git')
+    expect(normalizeRemoteInput(' https://github.com/acme/shop/tree/main/src ')).toBe('https://github.com/acme/shop.git')
+    expect(normalizeRemoteInput('https://github.com/acme/shop/')).toBe('https://github.com/acme/shop.git')
+    expect(normalizeRemoteInput('https://github.com/acme/shop?tab=readme')).toBe('https://github.com/acme/shop.git')
+    expect(normalizeRemoteInput('https://gitlab.com/group/sub/api/-/tree/main')).toBe('https://gitlab.com/group/sub/api.git')
+    expect(normalizeRemoteInput('https://codeberg.org/acme/shop/src/branch/main')).toBe('https://codeberg.org/acme/shop.git')
+  })
+
+  it('leaves anything else for the URL check', () => {
+    for (const url of ['git@github.com:acme/shop.git', 'https://git.example.com/a/b', 'https://github.com/acme/shop.git', '/home/me/repo', 'file:///x', 'acme']) {
+      expect(normalizeRemoteInput(url)).toBe(url)
+    }
+  })
+})
+
+describe('parseCloneProgress', () => {
+  it('maps git progress lines to stages with percent and detail', () => {
+    expect(parseCloneProgress('remote: Counting objects:  50% (5/10)')).toEqual({ stage: 'counting', percent: 50, detail: '5/10' })
+    expect(parseCloneProgress('Receiving objects:  42% (420/1000), 1.20 MiB | 2.00 MiB/s')).toEqual({ stage: 'receiving', percent: 42, detail: '420/1000, 1.20 MiB | 2.00 MiB/s' })
+    expect(parseCloneProgress('Resolving deltas: 100% (3/3), done.')).toMatchObject({ stage: 'resolving', percent: 100 })
+    expect(parseCloneProgress('Updating files:  10% (1/10)')).toMatchObject({ stage: 'checkout', percent: 10 })
+    expect(parseCloneProgress('Cloning into \'/x\'...')).toEqual({ stage: 'connecting' })
+    expect(parseCloneProgress('warning: redirecting to https://x')).toBeUndefined()
+  })
+})
+
+describe('classifyGitFailure', () => {
+  it('explains the common failures without echoing git', () => {
+    expect(classifyGitFailure('git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.')?.reason).toBe('auth')
+    expect(classifyGitFailure('fatal: could not read Username for \'https://github.com\': terminal prompts disabled')?.reason).toBe('auth')
+    expect(classifyGitFailure('Host key verification failed.')?.reason).toBe('host-key')
+    expect(classifyGitFailure('remote: Repository not found.\nfatal: repository \'https://github.com/a/b/\' not found')?.reason).toBe('not-found')
+    expect(classifyGitFailure('fatal: unable to access: Could not resolve host: github.com')?.reason).toBe('network')
+    expect(classifyGitFailure('fatal: something else')).toBeUndefined()
+  })
+})
+
+describe('gitEnv', () => {
+  it('never prompts, prints progress at once, and trusts first-seen SSH hosts while refusing changed keys', () => {
+    const env = gitEnv({})
+    expect(env).toMatchObject({ GIT_TERMINAL_PROMPT: '0', GIT_PROGRESS_DELAY: '0', LC_ALL: 'C' })
+    expect(env.GIT_SSH_COMMAND).toBe('ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new')
+    expect(gitEnv({ GIT_SSH_COMMAND: 'ssh -i k' }).GIT_SSH_COMMAND).toBe('ssh -i k')
+  })
+})
 
 describe('parseRemoteUrl', () => {
   it('accepts https, ssh and scp-style remotes and names them after the repo', () => {
@@ -48,7 +97,38 @@ describe('cloneRepo', () => {
     expect(await cloneRepo(remote, dest, { run })).toEqual({ dest, reused: false })
     const args = run.mock.calls[0]![0]
     expect(args).toEqual(expect.arrayContaining(['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', '-c', 'protocol.ssh.allow=always', 'clone', '--no-recurse-submodules']))
+    // Blobless: full history, file contents fetched on demand
+    expect(args).toEqual(expect.arrayContaining(['--progress', '--filter=blob:none']))
     expect(args.slice(-3)).toEqual(['--', remote.url, dest])
+  })
+
+  it('reports progress from git output', async () => {
+    const run: GitRunner = async (args, options) => {
+      await mkdir(args.at(-1)!, { recursive: true })
+      options?.onStderrLine?.('Receiving objects:  42% (420/1000)')
+      options?.onStderrLine?.('noise')
+      return ''
+    }
+    const seen: unknown[] = []
+    await cloneRepo(remote, join(root, 'p'), { run, onProgress: p => seen.push(p) })
+    expect(seen).toEqual([{ stage: 'connecting' }, { stage: 'receiving', percent: 42, detail: '420/1000' }])
+  })
+
+  it('explains a failure and removes the partial clone when cancelled', async () => {
+    const dest = join(root, 'c')
+    const authFail: GitRunner = async () => {
+      throw Object.assign(new Error('exit 128'), { stderr: 'Permission denied (publickey).' })
+    }
+    await expect(cloneRepo(remote, dest, { run: authFail })).rejects.toMatchObject({ status: 502, reason: 'auth', message: expect.stringMatching(/SSH key/) })
+
+    const controller = new AbortController()
+    const slow: GitRunner = async (args) => {
+      await mkdir(args.at(-1)!, { recursive: true })
+      controller.abort()
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' })
+    }
+    await expect(cloneRepo(remote, dest, { run: slow, signal: controller.signal })).rejects.toMatchObject({ reason: 'cancelled' })
+    await expect(stat(dest)).rejects.toThrow()
   })
 
   it('removes a half-written clone when git fails', async () => {
@@ -58,7 +138,7 @@ describe('cloneRepo', () => {
       await writeFile(join(args.at(-1)!, 'partial'), 'x')
       throw Object.assign(new Error('fatal: repository not found'), { stderr: 'fatal: repository not found' })
     }
-    await expect(cloneRepo(remote, dest, { run })).rejects.toThrow(/repository not found/)
+    await expect(cloneRepo(remote, dest, { run })).rejects.toThrow(/repository not found/i)
     await expect(stat(dest)).rejects.toThrow()
   })
 

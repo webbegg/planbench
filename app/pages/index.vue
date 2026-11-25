@@ -16,28 +16,6 @@ const adoptable = computed(() => unassigned.value.filter(n => n.repoPath))
 const planCount = (project: Project) => notebooks.value.filter(n => n.projectId === project.id).length
 
 const open = ref(false)
-const form = reactive({ origin: 'local' as 'local' | 'remote', repoPath: '', remoteUrl: '', name: '' })
-const originTabs = [
-  { label: 'Local folder', value: 'local', icon: 'i-lucide-folder' },
-  { label: 'Clone from URL', value: 'remote', icon: 'i-lucide-git-branch' }
-]
-const creating = ref(false)
-const canCreate = computed(() => form.origin === 'local' ? !!form.repoPath.trim() : !!form.remoteUrl.trim())
-
-async function createProject() {
-  creating.value = true
-  try {
-    const name = form.name.trim() || undefined
-    const body = form.origin === 'local' ? { repoPath: form.repoPath.trim(), name } : { remoteUrl: form.remoteUrl.trim(), name }
-    const project = await api<Project>('/api/projects', { method: 'POST', body })
-    open.value = false
-    await navigateTo(`/projects/${project.id}`)
-  } catch (error) {
-    toast.add({ title: 'Could not add project', description: errorMessage(error), color: 'error' })
-  } finally {
-    creating.value = false
-  }
-}
 
 const adopting = ref(false)
 async function adopt() {
@@ -90,7 +68,8 @@ async function removeNotebook(nb: NotebookSummary) {
           v-if="!projects.length"
           icon="i-lucide-folder-git-2"
           title="No projects yet"
-          description="Add a repository to plan work for it."
+          description="Add a repository from this machine, or clone one, to plan work for it."
+          :actions="[{ label: 'Add project', icon: 'i-lucide-folder-plus', variant: 'solid', onClick: () => { open = true } }]"
         />
 
         <div
@@ -183,67 +162,6 @@ async function removeNotebook(nb: NotebookSummary) {
       </section>
     </UContainer>
 
-    <UModal
-      v-model:open="open"
-      title="Add project"
-    >
-      <template #body>
-        <form
-          class="space-y-4"
-          @submit.prevent="createProject"
-        >
-          <UTabs
-            v-model="form.origin"
-            :items="originTabs"
-            :content="false"
-            size="sm"
-            class="w-full"
-          />
-          <UFormField
-            v-if="form.origin === 'local'"
-            label="Repository"
-            required
-            help="Absolute path. Plans are read from and written to <repo>/.scratch/<plan>/."
-          >
-            <UInput
-              v-model="form.repoPath"
-              placeholder="/home/me/projects/shop"
-              class="w-full"
-              autofocus
-            />
-          </UFormField>
-          <UFormField
-            v-else
-            label="Repository URL"
-            required
-            help="https:// or SSH (git@host:owner/repo.git). Cloned into ~/.artifactos/repos/<host>/<owner>/<repo>; private repos need your git credential helper or SSH key."
-          >
-            <UInput
-              v-model="form.remoteUrl"
-              placeholder="https://github.com/acme/shop.git"
-              class="w-full"
-              autofocus
-            />
-          </UFormField>
-          <UFormField
-            label="Name"
-            :help="form.origin === 'local' ? 'Defaults to the folder name.' : 'Defaults to the repository name.'"
-          >
-            <UInput
-              v-model="form.name"
-              class="w-full"
-            />
-          </UFormField>
-          <div class="flex justify-end">
-            <UButton
-              type="submit"
-              :label="form.origin === 'local' ? 'Add' : creating ? 'Cloning…' : 'Clone and add'"
-              :loading="creating"
-              :disabled="!canCreate"
-            />
-          </div>
-        </form>
-      </template>
-    </UModal>
+    <AddProjectModal v-model:open="open" />
   </div>
 </template>

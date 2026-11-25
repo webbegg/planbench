@@ -40,6 +40,38 @@ describe('projects', () => {
   })
 })
 
+describe('adding a local folder', () => {
+  const gitInit = async (path: string) => {
+    await mkdir(join(path, '.git'), { recursive: true })
+    await writeFile(join(path, '.git', 'HEAD'), 'ref: refs/heads/main\n')
+  }
+
+  it('adds a repository root, and opens the existing project instead of failing on a duplicate', async () => {
+    await gitInit(repo)
+    const first = await store.addLocalProject({ repoPath: `${repo}/` })
+    expect(first).toMatchObject({ existed: false, project: { repoPath: repo } })
+    expect(await store.addLocalProject({ repoPath: repo })).toEqual({ existed: true, project: first.project })
+  })
+
+  it('refuses plain folders unless asked to initialize git there', async () => {
+    const inits: string[] = []
+    const local = createNotebookStore(storage, { initRepo: async (path) => {
+      inits.push(path)
+      await gitInit(path)
+    } })
+    await expect(local.addLocalProject({ repoPath: repo })).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/not a git repository/i) })
+    expect(await local.addLocalProject({ repoPath: repo, init: true })).toMatchObject({ existed: false })
+    expect(inits).toEqual([repo])
+  })
+
+  it('points a subfolder at its repository root, and refuses missing paths', async () => {
+    await gitInit(repo)
+    await mkdir(join(repo, 'pkg'))
+    await expect(store.addLocalProject({ repoPath: join(repo, 'pkg') })).rejects.toMatchObject({ message: expect.stringContaining(repo) })
+    await expect(store.addLocalProject({ repoPath: join(repo, 'nope') })).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/not found/i) })
+  })
+})
+
 describe('projects cloned from a remote', () => {
   it('clones under the clone root, records the remote, and reuses the clone for the same URL', async () => {
     const cloneRoot = join(repo, 'clones')
@@ -57,6 +89,23 @@ describe('projects cloned from a remote', () => {
     await expect(cloner.cloneProject({ remoteUrl: 'https://github.com/acme/shop.git' })).rejects.toMatchObject({ status: 409 })
     expect(cloned).toHaveLength(1)
     await expect(cloner.cloneProject({ remoteUrl: 'file:///etc' })).rejects.toBeInstanceOf(NotebookError)
+  })
+
+  it('plans a clone: shorthand accepted, destination shown, an existing project found', async () => {
+    const cloneRoot = join(repo, 'clones')
+    const cloner = createNotebookStore(storage, {
+      cloneRoot,
+      cloneRepo: async (_remote, dest) => {
+        await mkdir(dest, { recursive: true })
+        return { dest, reused: false }
+      }
+    })
+    const plan = await cloner.planClone('acme/shop')
+    expect(plan).toMatchObject({ remoteUrl: 'https://github.com/acme/shop.git', name: 'shop', dest: join(cloneRoot, 'github.com', 'acme', 'shop') })
+    expect(plan.project).toBeUndefined()
+    const project = await cloner.cloneProject({ remoteUrl: 'https://github.com/acme/shop/tree/main' })
+    expect((await cloner.planClone('git@github.com:acme/shop.git')).project).toEqual(project)
+    await expect(cloner.planClone('file:///etc')).rejects.toBeInstanceOf(NotebookError)
   })
 })
 

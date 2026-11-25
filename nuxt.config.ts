@@ -26,7 +26,9 @@ export default defineNuxtConfig({
     },
     // Where "Clone from URL" puts repositories (NUXT_PROJECTS_CLONE_ROOT); empty = ~/.artifactos/repos
     projects: {
-      cloneRoot: ''
+      cloneRoot: '',
+      // Folder autocomplete in Add project (NUXT_PROJECTS_BROWSE): auto = only when NUXT_ALLOWED_HOSTS is empty | on | off
+      browse: 'auto'
     },
     // Override with NUXT_AI_FAST_MODEL / NUXT_AI_MODEL / NUXT_AI_AGENT_MODEL
     ai: {

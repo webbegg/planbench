@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, isAbsolute, join, normalize } from 'node:path'
+import { basename, isAbsolute, join, normalize, sep } from 'node:path'
 import type { JSONContent } from '@tiptap/core'
 import type { Storage } from 'unstorage'
 import type { Notebook, Source } from '../../shared/types/notebook'
@@ -13,7 +13,9 @@ import { defaultBrigadevRoot, ProgressDocError, resolveBrigadevDoc } from '../pr
 import type { TriageResult, TriageView } from '../../shared/types/triage'
 import { stageFingerprint, triageInputFingerprint } from '../scratch/fingerprint'
 import * as scratch from '../scratch/store'
-import { CloneError, cloneDestination, cloneRepo as gitClone, parseRemoteUrl, type RemoteRepo } from '../projects/clone'
+import { CloneError, cloneDestination, cloneRepo as gitClone, defaultGitRunner, parseRemoteUrl, type CloneOptions, type RemoteRepo } from '../projects/clone'
+import { inspectFolder } from '../projects/local'
+import { normalizeRemoteInput } from '../../shared/utils/remote-url'
 
 /** Validation or lookup failure the API turns into a 4xx. */
 export class NotebookError extends Error {
@@ -41,6 +43,14 @@ async function validateRepoPath(repoPath: string | undefined): Promise<string | 
   const info = await stat(normalized).catch(() => undefined)
   if (!info?.isDirectory()) throw new NotebookError('repoPath must be an existing directory')
   return normalized
+}
+
+/** An absolute path, normalized without a trailing separator; existence is checked by the caller. */
+function validateRepoPathLoosely(repoPath: string | undefined): string {
+  if (!repoPath?.trim()) throw new NotebookError('repoPath is required')
+  if (!isAbsolute(repoPath)) throw new NotebookError('repoPath must be an absolute path')
+  const normalized = normalize(repoPath)
+  return normalized.length > 1 && normalized.endsWith(sep) ? normalized.slice(0, -1) : normalized
 }
 
 /** `progressDoc`: an existing `.md` inside the brigadev root (symlinks resolved); '' clears it. */
@@ -111,7 +121,9 @@ export interface NotebookStoreOptions {
   /** Where remote repositories are cloned (default `~/.artifactos/repos`). */
   cloneRoot?: string
   /** Clones a remote into a folder; tests replace git. */
-  cloneRepo?: (remote: RemoteRepo, dest: string) => Promise<{ dest: string, reused: boolean }>
+  cloneRepo?: (remote: RemoteRepo, dest: string, options?: Pick<CloneOptions, 'signal' | 'onProgress'>) => Promise<{ dest: string, reused: boolean }>
+  /** Runs `git init` in a folder; tests replace git. */
+  initRepo?: (path: string) => Promise<void>
 }
 
 type Loaded = { idx: Notebook, files?: { repoPath: string, feature: scratch.ScratchFeature } }
@@ -119,7 +131,10 @@ type Loaded = { idx: Notebook, files?: { repoPath: string, feature: scratch.Scra
 export function createNotebookStore(storage: Storage, options: NotebookStoreOptions = {}) {
   const brigadevRoot = options.brigadevRoot || defaultBrigadevRoot()
   const cloneRoot = options.cloneRoot || join(homedir(), '.artifactos', 'repos')
-  const clone = options.cloneRepo ?? ((remote: RemoteRepo, dest: string) => gitClone(remote, dest))
+  const clone = options.cloneRepo ?? ((remote: RemoteRepo, dest: string, o?: Pick<CloneOptions, 'signal' | 'onProgress'>) => gitClone(remote, dest, o))
+  const initRepo = options.initRepo ?? (async (path: string) => {
+    await defaultGitRunner(['init', path])
+  })
   const projectKey = (id: string) => `projects:${id}`
   const nbKey = (id: string) => `notebooks:${id}`
   const srcPrefix = (notebookId: string) => `sources:${notebookId}`
@@ -165,26 +180,58 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
   }
 
   /**
+   * The add-project flow for a local folder: a git repository root becomes a project; a path that
+   * already is one opens it (`existed`). Plain folders are refused unless `init` (then `git init`),
+   * subfolders point at their repository root, and a missing path is refused.
+   */
+  async function addLocalProject(input: ProjectInput & { init?: boolean }): Promise<{ project: Project, existed: boolean }> {
+    const path = validateRepoPathLoosely(input.repoPath)
+    const existing = (await listProjects()).find(p => p.repoPath === path)
+    if (existing) return { project: existing, existed: true }
+    const info = await inspectFolder(path)
+    if (!info.exists) throw new NotebookError(`Folder not found: ${path}`)
+    if (!info.isDirectory) throw new NotebookError(`Not a folder: ${path}`)
+    if (!info.isRepo) {
+      if (!input.init) throw new NotebookError('This folder is not a git repository. Initialize one here, or pick a repository folder.')
+      await initRepo(path)
+    } else if (info.root !== path) {
+      throw new NotebookError(`This folder is inside the repository at ${info.root}. Add the repository root instead.`)
+    }
+    return { project: await createProject({ repoPath: path, name: input.name }), existed: false }
+  }
+
+  function parseRemote(input: string) {
+    try {
+      return parseRemoteUrl(normalizeRemoteInput(input))
+    } catch (err) {
+      if (err instanceof CloneError) throw new NotebookError(err.message, err.status)
+      throw err
+    }
+  }
+
+  /** Where a URL (or `owner/repo`, or a repository page URL) would be cloned, and the project already there. */
+  async function planClone(input: string) {
+    const remote = parseRemote(input)
+    const dest = cloneDestination(cloneRoot, remote)
+    const project = (await listProjects()).find(p => p.repoPath === dest)
+    return { remoteUrl: remote.url, name: remote.name, dest, ...(project && { project }) }
+  }
+
+  /**
    * Clones an https/SSH remote under the clone root (`<root>/<host>/<owner>/<repo>`) and makes it
    * a project. An existing clone of the same remote is reused; a URL that is already a project is refused.
    */
-  async function cloneProject(input: { remoteUrl: string, name?: string }) {
-    let remote: RemoteRepo
-    try {
-      remote = parseRemoteUrl(input.remoteUrl)
-    } catch (err) {
-      if (err instanceof CloneError) throw new NotebookError(err.message, err.status)
-      throw err
-    }
+  async function cloneProject(input: { remoteUrl: string, name?: string }, run: Pick<CloneOptions, 'signal' | 'onProgress'> = {}) {
+    const remote = parseRemote(input.remoteUrl)
     const dest = cloneDestination(cloneRoot, remote)
     if ((await listProjects()).some(p => p.repoPath === dest)) throw new NotebookError('This repository is already a project', 409)
     try {
-      await clone(remote, dest)
+      await clone(remote, dest, run)
     } catch (err) {
-      if (err instanceof CloneError) throw new NotebookError(err.message, err.status)
+      if (err instanceof CloneError) throw err.status === 502 || err.reason ? err : new NotebookError(err.message, err.status)
       throw err
     }
-    return createProject({ repoPath: dest, name: input.name || remote.name, remoteUrl: remote.url })
+    return createProject({ repoPath: dest, name: input.name?.trim() || remote.name, remoteUrl: remote.url })
   }
 
   /** Forgets the project and its notebooks in the app; the repo's files are left alone. */
@@ -655,7 +702,7 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
 
   return {
     brigadevRoot,
-    listProjects, getProject, requireProject, createProject, cloneProject, removeProject, syncProject, adoptLegacyNotebooks,
+    listProjects, getProject, requireProject, createProject, addLocalProject, planClone, cloneProject, removeProject, syncProject, adoptLegacyNotebooks,
     list, get, require, create, update, remove,
     stages, saveStage, approveStage, revokeStage,
     chatMessages, appendChatMessage, clearChat,
