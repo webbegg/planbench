@@ -88,19 +88,20 @@ describe('renderTaskIssue', () => {
     const [t1, t2] = parsePlanTasks(PLAN)
     const { file, text } = renderTaskIssue(t2!, 5, [4])
     expect(file).toBe('issues/05-validate-payments.md')
-    expect(text).toBe([
+    expect(text.split('\n')).toEqual([
       '# T2: Validate payments', '',
       'Type: task',
       'Status: open',
       'Task: T2',
       'Blocked by: 04',
       'Source: plan',
+      expect.stringMatching(/^Generated: [0-9a-f]{16}$/) as unknown as string,
       'Map: [map](../map.md)', '',
       '## Task', '',
       '- **Outcome:** Payments over the limit are refused',
       '- **Depends on:** T1',
       '- **Verify with:** pnpm test', ''
-    ].join('\n'))
+    ])
     expect(parseIssue(file, text)).toMatchObject({ number: 5, type: 'task', status: 'open', task: 'T2', source: 'plan', blockedBy: [4] })
     expect(parseIssue('issues/04-x.md', renderTaskIssue(t1!, 4, []).text).blockedBy).toEqual([])
   })
@@ -121,11 +122,23 @@ describe('planTaskIssues', () => {
     const first = planTaskIssues([], tasks).create.map(c => parseIssue(c.file, c.text))
     // T1 was claimed by a coding agent; T4 no longer exists in the plan
     const claimed = { ...first[0]!, status: 'in-progress' }
-    const stale = parseIssue('issues/09-old.md', '# T9: Old\n\nType: task\nStatus: open\nTask: T9\nSource: plan\n')
+    const old = renderTaskIssue({ id: 'T9', title: 'Old', body: 'x', dependsOn: [] }, 9, [])
+    const stale = parseIssue(old.file, old.text)
     const plan = planTaskIssues([claimed, first[1]!, first[2]!, stale], tasks)
     expect(plan.remove.sort()).toEqual(['issues/02-validate-payments.md', 'issues/03-wire-the-ui.md', 'issues/09-old.md'])
+    // Without a matching Generated: hash a ticket counts as touched and stays
+    const handmade = parseIssue('issues/09-old.md', '# T9: Old\n\nType: task\nStatus: open\nTask: T9\nSource: plan\n')
+    expect(planTaskIssues([handmade], tasks).remove).toEqual([])
     expect(plan.create.map(c => c.file)).toEqual(['issues/02-validate-payments.md', 'issues/03-wire-the-ui.md'])
     expect(plan.kept).toEqual(['issues/01-store-card-limits.md'])
+  })
+
+  it('keeps an open plan ticket a person edited (B1)', () => {
+    const [first] = planTaskIssues([], tasks).create
+    const edited = parseIssue(first!.file, `${first!.text}\nPerson note: use src/retry.ts\n`)
+    const plan = planTaskIssues([edited], tasks)
+    expect(plan.remove).toEqual([])
+    expect(plan.kept).toEqual([first!.file])
   })
 
   it('never touches tickets a person wrote, and reuses one already covering a task', () => {

@@ -353,11 +353,14 @@ export async function answerIssue(repoPath: string, slug: string, file: string, 
  * Splits the plan stage document (`plan.md`, or `spec.md` for the quick plan) into `Type: task`
  * tickets. Untouched tickets from an earlier split are rewritten; started ones are kept.
  */
-export async function writeTaskIssues(repoPath: string, slug: string, key: 'plan' | 'quick') {
+export async function writeTaskIssues(repoPath: string, slug: string, key: 'plan' | 'quick', approvedFingerprint: string) {
   const dir = await featurePath(repoPath, slug)
   return withLock(dir, async () => {
     const doc = await readDoc(dir, STAGE_FILES[key].path)
-    const tasks = doc ? parsePlanTasks(docBody(doc.doc)) : []
+    const markdown = doc ? docBody(doc.doc) : ''
+    // Re-checked under the lock: only the exact version that was approved is split
+    if (stageFingerprint(markdown) !== approvedFingerprint) throw new ScratchError('The plan changed since it was approved; approve it again', 409)
+    const tasks = parsePlanTasks(markdown)
     if (!tasks.length) throw new ScratchError('The plan has no tasks: add "### T1: title" blocks (or "- **T1:** …" bullets) under ## Tasks', 422)
     const plan = planTaskIssues(await readIssues(dir), tasks)
     for (const file of plan.remove) await rm(join(dir, file))

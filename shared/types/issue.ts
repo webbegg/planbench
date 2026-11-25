@@ -26,6 +26,8 @@ export interface PlanIssue {
   answer?: string
   answered: boolean
   commented: boolean
+  /** Unchanged (apart from `Status:`) since the app wrote it, per its `Generated:` hash. */
+  pristine: boolean
 }
 
 /** Ticket types answered while grilling (the first planning stage). */

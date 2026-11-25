@@ -40,6 +40,11 @@ describe('ticketTasks', () => {
     expect(tasks[1]).toMatchObject({ title: 'Do T2', evidence: 'issues/02-t.md', note: 'Waiting on #01' })
     expect(warnings).toEqual(['issues/06-t.md: unknown status "someday"'])
   })
+
+  it('reads a hand-written Task: field with regex characters', () => {
+    const issue = parseIssue('issues/01-x.md', '# T1) First\n\nType: task\nStatus: open\nTask: T1)\n')
+    expect(ticketTasks([issue]).tasks[0]).toMatchObject({ id: 'T1)', title: 'T1) First' })
+  })
 })
 
 describe('loadProgress', () => {

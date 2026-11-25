@@ -707,8 +707,9 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
     const { files: { repoPath, feature } } = await requireFiles(notebookId, 'Task tickets live in the repository')
     const { risk, states } = await stages(notebookId)
     const key = risk === 'low' ? 'quick' : 'plan'
-    if (states.find(s => s.key === key)?.status !== 'approved') throw new NotebookError(`Approve the ${STAGE_INFO[key].label} first`, 409)
-    return onFiles(() => scratch.writeTaskIssues(repoPath, feature.slug, key))
+    const state = states.find(s => s.key === key)
+    if (state?.status !== 'approved') throw new NotebookError(`Approve the ${STAGE_INFO[key].label} first`, 409)
+    return onFiles(() => scratch.writeTaskIssues(repoPath, feature.slug, key, state.record!.fingerprint))
   }
 
   return {

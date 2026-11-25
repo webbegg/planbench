@@ -1,5 +1,5 @@
 import { getSection } from './format'
-import { issueSlug, type IssueInfo } from './issues'
+import { issueSlug, stampGenerated, untouched, type IssueInfo } from './issues'
 
 /**
  * Implementation plan → `Type: task` tickets (the `/to-tickets` step), deterministic.
@@ -97,7 +97,7 @@ const pad = (n: number) => String(n).padStart(2, '0')
 
 export function renderTaskIssue(task: PlanTask, number: number, blockedBy: number[]) {
   const file = `issues/${pad(number)}-${issueSlug(task.title)}.md`
-  const text = [
+  const text = stampGenerated([
     `# ${task.id}: ${oneLine(task.title)}`, '',
     'Type: task',
     'Status: open',
@@ -107,14 +107,11 @@ export function renderTaskIssue(task: PlanTask, number: number, blockedBy: numbe
     'Map: [map](../map.md)', '',
     '## Task', '',
     task.body, ''
-  ].join('\n')
+  ])
   return { file, text }
 }
 
-/** Untouched tickets from an earlier split: still open, nobody answered or commented. */
-function replaceable(issue: IssueInfo) {
-  return issue.source === 'plan' && !issue.answered && !issue.commented && (!issue.status || issue.status === 'open')
-}
+const replaceable = (issue: IssueInfo) => untouched(issue, 'plan')
 
 /**
  * Which ticket files splitting the plan removes and creates. A task that already has a ticket

@@ -10,19 +10,20 @@ describe('renderGapIssue', () => {
   it('writes a wayfinder ticket: header lines, Question, why and a recommended answer', () => {
     const { file, text } = renderGapIssue(gap(), 3)
     expect(file).toBe('issues/03-card-limits.md')
-    expect(text).toBe([
+    expect(text.split('\n')).toEqual([
       '# Card limits', '',
       'Type: grilling',
       'Status: open',
       'Blocked by:',
       'Blocking: yes',
       'Source: triage',
+      expect.stringMatching(/^Generated: [0-9a-f]{16}$/) as unknown as string,
       'Map: [map](../map.md)', '',
       '## Question', '',
       'What is the max amount?', '',
       'Why it matters: Changes validation', '',
       'Recommended answer: 1000 EUR', ''
-    ].join('\n'))
+    ])
   })
 
   it('round-trips through parseIssue', () => {
@@ -100,6 +101,18 @@ describe('planTriageIssues', () => {
     const plan = planTriageIssues([kept], [gap({ question: '  what is the MAX amount?' }), gap({ title: 'Other', question: 'Other?' })])
     expect(plan.create.map(c => c.file)).toEqual(['issues/02-other.md'])
     expect(plan.issueFor).toEqual(['issues/01-a.md', 'issues/02-other.md'])
+  })
+
+  it('keeps an open triage ticket a person edited (B1)', () => {
+    const { file, text } = renderGapIssue(gap(), 1)
+    const edited = parseIssue(file, text.replace('What is the max amount?', 'What is the max amount per day?'))
+    const noted = parseIssue(file, `${text}\nPerson note: ask finance.\n`)
+    const retitled = parseIssue(file, text.replace('# Card limits', '# Card limits (EU)'))
+    const statusOnly = parseIssue(file, text.replace('Status: open', 'Status: Open'))
+    for (const issue of [edited, noted, retitled]) expect(planTriageIssues([issue], []).remove, issue.title).toEqual([])
+    expect(planTriageIssues([statusOnly], []).remove).toEqual([file])
+    // Tickets written before the app recorded a fingerprint count as touched
+    expect(planTriageIssues([parseIssue(file, text.replace(/^Generated: .*\n/m, ''))], []).remove).toEqual([])
   })
 
   it('numbers from 01 when there are no tickets', () => {

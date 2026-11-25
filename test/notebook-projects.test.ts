@@ -306,6 +306,12 @@ describe('triage', () => {
     await writeFile(at('pay', 'issues', '01-rename-the-button.md'), (await read('pay', 'issues', '01-rename-the-button.md')).replace('Status: open', 'Status: in-progress'))
     expect(await store.createTasks(nb.id)).toMatchObject({ created: 1, kept: 1, removed: 1 })
     expect(await readdir(at('pay', 'issues'))).toEqual(['01-rename-the-button.md', '02-update-docs.md'])
+
+    // A note added to an open ticket is never overwritten (B1)
+    const noted = `${await read('pay', 'issues', '02-update-docs.md')}\nPerson note: README and CHANGELOG.\n`
+    await writeFile(at('pay', 'issues', '02-update-docs.md'), noted)
+    expect(await store.createTasks(nb.id)).toMatchObject({ created: 0, kept: 2, removed: 0 })
+    expect(await read('pay', 'issues', '02-update-docs.md')).toBe(noted)
   })
 
   it('refuses a plan without tasks', async () => {

@@ -56,7 +56,8 @@ export function ticketTasks(issues: PlanIssue[]): { tasks: ProgressTask[], warni
   const tasks = tickets.map((issue): ProgressTask => {
     const status = statuses.get(issue.number)!
     const waiting = issue.blockedBy.filter(n => !['done', 'dropped'].includes(statuses.get(n) ?? 'pending'))
-    const title = issue.task ? issue.title.replace(new RegExp(`^${issue.task}\\s*[:.—–-]\\s*`, 'i'), '') : issue.title
+    const prefix = issue.task && /^T\d+$/.test(issue.task) ? new RegExp(`^${issue.task}\\s*[:.—–-]\\s*`, 'i') : undefined
+    const title = prefix ? issue.title.replace(prefix, '') : issue.title
     return {
       id: issue.task ?? `#${pad(issue.number)}`,
       title,

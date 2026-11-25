@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { PlanIssue } from '../../shared/types/issue'
 import type { TriageGap } from '../../shared/types/triage'
 import { docTitle, getField, getSection, parseScratchDoc, serializeScratchDoc, setField, setSection } from './format'
@@ -21,6 +22,28 @@ export function issueSlug(title: string) {
   return title.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/, '') || 'question'
 }
 
+/** Header fields left out of a ticket's content hash: the workflow changes them, not the content. */
+const UNHASHED_FIELD = /^(?:Status|Generated):/i
+
+/** Hash of a ticket's title, header fields (minus Status/Generated) and body. */
+export function ticketContentHash(text: string): string {
+  const doc = parseScratchDoc(text)
+  const head = doc.headLines.filter(line => !UNHASHED_FIELD.test(line))
+  return createHash('sha256').update(`${head.join('\n')}\n\0${doc.body.trimEnd()}`).digest('hex').slice(0, 16)
+}
+
+/**
+ * Adds `Generated: <hash>` after the `Source:` line, so a later run can tell whether anyone has
+ * edited the ticket since the app wrote it (`pristine`).
+ */
+export function stampGenerated(lines: string[]): string {
+  const text = lines.join('\n')
+  const at = lines.findIndex(line => /^Source:/i.test(line))
+  const stamped = [...lines]
+  stamped.splice(at + 1, 0, `Generated: ${ticketContentHash(text)}`)
+  return stamped.join('\n')
+}
+
 export function parseIssue(file: string, text: string): IssueInfo {
   const doc = parseScratchDoc(text)
   const name = file.split('/').at(-1)!
@@ -34,6 +57,7 @@ export function parseIssue(file: string, text: string): IssueInfo {
   const recommendation = labelled('Recommended answer')
   const answer = getSection(doc.body, 'Answer')
   const task = getField(doc, 'Task')?.toUpperCase()
+  const generated = getField(doc, 'Generated')
   return {
     file,
     number: Number(ISSUE_FILE.exec(name)?.[1] ?? 0),
@@ -49,7 +73,8 @@ export function parseIssue(file: string, text: string): IssueInfo {
     blocking: /^(yes|true)$/i.test(getField(doc, 'Blocking') ?? ''),
     ...(answer && { answer }),
     answered: answer !== undefined,
-    commented: getSection(doc.body, 'Comments') !== undefined
+    commented: getSection(doc.body, 'Comments') !== undefined,
+    pristine: !!generated && generated === ticketContentHash(text)
   }
 }
 
@@ -109,13 +134,18 @@ export function renderGapIssue(gap: TriageGap, number: number) {
     `Why it matters: ${oneLine(gap.why)}`, '',
     ...(gap.recommendation?.trim() ? [`Recommended answer: ${gap.recommendation.trim()}`, ''] : [])
   ]
-  return { file, text: lines.join('\n') }
+  return { file, text: stampGenerated(lines) }
 }
 
-/** Untouched tickets from an earlier triage: no answer, no comments, never claimed or resolved. */
-function replaceable(issue: IssueInfo) {
-  return issue.source === 'triage' && !issue.answered && !issue.commented && (!issue.status || issue.status === 'open')
+/**
+ * A ticket the app wrote (`source`) that nobody has touched since: still open and byte-for-byte
+ * what the app generated apart from `Status:`. Only these are ever removed or rewritten.
+ */
+export function untouched(issue: IssueInfo, source: string) {
+  return issue.source === source && issue.pristine && !issue.answered && !issue.commented && (!issue.status || issue.status === 'open')
 }
+
+const replaceable = (issue: IssueInfo) => untouched(issue, 'triage')
 
 /**
  * Which ticket files a triage run removes and creates. `issueFor[i]` is the ticket of `gaps[i]`:
