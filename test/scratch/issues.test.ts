@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addDecision, parseIssue, planTriageIssues, renderGapIssue, resolveIssueText } from '../../server/scratch/issues'
+import { addDecision, deferIssueText, parseIssue, planTriageIssues, renderGapIssue, resolveIssueText } from '../../server/scratch/issues'
+import { deferredQuestions, openQuestions, optionAnswer, questionCardKey } from '../../shared/types/issue'
 import type { TriageGap } from '../../shared/types/triage'
 
 const gap = (patch: Partial<TriageGap> = {}): TriageGap => ({
@@ -32,6 +33,73 @@ describe('renderGapIssue', () => {
       file: 'issues/12-card-limits.md', number: 12, title: 'Card limits', type: 'research', status: 'open',
       source: 'triage', question: 'What is the max amount?', answered: false, commented: false
     })
+  })
+})
+
+describe('options (decision cards)', () => {
+  const withOptions = gap({
+    options: [
+      { label: '1000 EUR', consequence: 'Matches the bank\'s default; no extra approval' },
+      { label: 'No limit', consequence: 'Simpler, but fraud checks must cover large payments' }
+    ],
+    recommendedOption: 0
+  })
+
+  it('renders an Options section and a Recommended: A header, and parses them back', () => {
+    const { file, text } = renderGapIssue(withOptions, 2)
+    expect(text).toContain('Recommended: A\n')
+    expect(text).toContain('## Options\n\n- A. 1000 EUR — Matches the bank\'s default; no extra approval\n- B. No limit — Simpler, but fraud checks must cover large payments\n')
+    const issue = parseIssue(file, text)
+    expect(issue.options).toEqual([
+      { key: 'A', label: '1000 EUR', consequence: 'Matches the bank\'s default; no extra approval' },
+      { key: 'B', label: 'No limit', consequence: 'Simpler, but fraud checks must cover large payments' }
+    ])
+    expect(issue.recommended).toBe('A')
+    expect(issue.pristine).toBe(true)
+  })
+
+  it('ignores a Recommended key that names no option, and tickets without options parse as before', () => {
+    const { file, text } = renderGapIssue(gap(), 1)
+    expect(parseIssue(file, text).options).toBeUndefined()
+    expect(parseIssue(file, text.replace('Source: triage', 'Recommended: C\nSource: triage')).recommended).toBeUndefined()
+  })
+
+  it('keeps a label that contains a dash whole', () => {
+    const { file, text } = renderGapIssue(gap({ options: [{ label: 'Yes — with limits', consequence: 'X' }, { label: 'No', consequence: 'Y' }] }), 1)
+    expect(parseIssue(file, text).options![0]).toEqual({ key: 'A', label: 'Yes - with limits', consequence: 'X' })
+  })
+
+  it('a card\'s key changes when its question or options change, so no stale pick survives (verify B2)', () => {
+    const issue = parseIssue('issues/02-p.md', renderGapIssue(gap({ options: [{ label: 'Monthly', consequence: 'm' }, { label: 'Annual', consequence: 'a' }] }), 2).text)
+    const swapped = parseIssue('issues/02-p.md', renderGapIssue(gap({ options: [{ label: 'Annual', consequence: 'a' }, { label: 'Monthly', consequence: 'm' }] }), 2).text)
+    expect(questionCardKey(issue)).toBe(questionCardKey({ ...issue }))
+    expect(questionCardKey(issue)).not.toBe(questionCardKey(swapped))
+    expect(questionCardKey(issue)).not.toBe(questionCardKey({ ...issue, question: 'Other?' }))
+  })
+
+  it('optionAnswer is the label and its consequence', () => {
+    expect(optionAnswer({ key: 'B', label: 'No limit', consequence: 'Simpler' })).toBe('No limit — Simpler')
+  })
+})
+
+describe('decide later', () => {
+  it('deferIssueText sets Status: deferred and Assumption:, keeping the rest', () => {
+    const { file, text } = renderGapIssue(gap({ blocking: false }), 4)
+    const deferred = deferIssueText(text, '1000 EUR')
+    expect(deferred).toContain('Status: deferred\n')
+    expect(deferred).toContain('Assumption: 1000 EUR\n')
+    expect(deferred).toContain('## Question')
+    const issue = parseIssue(file, deferred)
+    expect(issue).toMatchObject({ status: 'deferred', assumption: '1000 EUR', answered: false })
+    // Workflow fields don't count as a person editing the ticket
+    expect(issue.pristine).toBe(true)
+  })
+
+  it('deferred tickets leave the grilling queue and are listed apart', () => {
+    const open = parseIssue('issues/01-a.md', renderGapIssue(gap({ blocking: false }), 1).text)
+    const later = parseIssue('issues/02-b.md', deferIssueText(renderGapIssue(gap({ blocking: false, question: 'Other?' }), 2).text, 'x'))
+    expect(openQuestions([open, later]).map(i => i.file)).toEqual(['issues/01-a.md'])
+    expect(deferredQuestions([open, later]).map(i => i.file)).toEqual(['issues/02-b.md'])
   })
 })
 

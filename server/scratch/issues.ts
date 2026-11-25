@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { PlanIssue } from '../../shared/types/issue'
+import type { IssueOption, PlanIssue } from '../../shared/types/issue'
 import type { TriageGap } from '../../shared/types/triage'
 import { docTitle, getField, getSection, parseScratchDoc, serializeScratchDoc, setField, setSection } from './format'
 
@@ -23,7 +23,19 @@ export function issueSlug(title: string) {
 }
 
 /** Header fields left out of a ticket's content hash: the workflow changes them, not the content. */
-const UNHASHED_FIELD = /^(?:Status|Generated):/i
+const UNHASHED_FIELD = /^(?:Status|Generated|Assumption):/i
+
+const OPTION_KEYS = 'ABCDEF'
+/** `- A. label — consequence` (the consequence is optional). */
+const OPTION_LINE = /^\s*[-*]\s+([A-F])[.)]\s+(.+?)(?:\s+[—–]\s+(.+))?\s*$/
+
+function parseOptions(section: string | undefined): IssueOption[] | undefined {
+  const options = (section ?? '').split('\n').flatMap((line) => {
+    const m = OPTION_LINE.exec(line)
+    return m ? [{ key: m[1]!, label: m[2]!.trim(), ...(m[3]?.trim() && { consequence: m[3].trim() }) }] : []
+  })
+  return options.length ? options : undefined
+}
 
 /** Hash of a ticket's title, header fields (minus Status/Generated) and body. */
 export function ticketContentHash(text: string): string {
@@ -58,6 +70,10 @@ export function parseIssue(file: string, text: string): IssueInfo {
   const answer = getSection(doc.body, 'Answer')
   const task = getField(doc, 'Task')?.toUpperCase()
   const generated = getField(doc, 'Generated')
+  const options = parseOptions(getSection(doc.body, 'Options'))
+  const recommendedKey = getField(doc, 'Recommended')?.trim().toUpperCase()
+  const recommended = options?.some(o => o.key === recommendedKey) ? recommendedKey : undefined
+  const assumption = getField(doc, 'Assumption')?.trim()
   return {
     file,
     number: Number(ISSUE_FILE.exec(name)?.[1] ?? 0),
@@ -70,6 +86,9 @@ export function parseIssue(file: string, text: string): IssueInfo {
     ...(question && { question }),
     ...(why && { why }),
     ...(recommendation && { recommendation }),
+    ...(options && { options }),
+    ...(recommended && { recommended }),
+    ...(assumption && { assumption }),
     blocking: /^(yes|true)$/i.test(getField(doc, 'Blocking') ?? ''),
     ...(answer && { answer }),
     answered: answer !== undefined,
@@ -83,7 +102,9 @@ export function parseIssue(file: string, text: string): IssueInfo {
  * replacing an earlier answer) and `Status: resolved`. Every other line is kept.
  */
 export function resolveIssueText(text: string, answer: string): string {
-  const doc = setField(parseScratchDoc(text), 'Status', 'resolved')
+  const parsed = setField(parseScratchDoc(text), 'Status', 'resolved')
+  // A deferred ticket's assumption ends with the answer
+  const doc = { ...parsed, headLines: parsed.headLines.filter(line => !/^Assumption:/i.test(line)) }
   let body = doc.body
   const content = answer.trim()
   if (getSection(body, 'Answer') === undefined) {
@@ -95,6 +116,12 @@ export function resolveIssueText(text: string, answer: string): string {
   }
   body = setSection(body, 'Answer', content)
   return serializeScratchDoc({ ...doc, body: body.endsWith('\n') ? body : `${body}\n` })
+}
+
+/** "Decide later": `Status: deferred` and the `Assumption:` the plan runs on meanwhile. */
+export function deferIssueText(text: string, assumption: string): string {
+  const doc = setField(setField(parseScratchDoc(text), 'Status', 'deferred'), 'Assumption', oneLine(assumption))
+  return serializeScratchDoc(doc)
 }
 
 /**
@@ -119,20 +146,26 @@ export function addDecision(mapBody: string, issue: Pick<PlanIssue, 'file' | 'ti
   return setSection(mapBody, 'Decisions so far', lines.join('\n'))
 }
 
-export function renderGapIssue(gap: TriageGap, number: number) {
+export function renderGapIssue(gap: TriageGap, number: number, source = 'triage') {
   const file = `issues/${String(number).padStart(2, '0')}-${issueSlug(gap.title)}.md`
+  const options = (gap.options ?? []).slice(0, OPTION_KEYS.length)
+  const recommended = gap.recommendedOption !== undefined && options[gap.recommendedOption] ? OPTION_KEYS[gap.recommendedOption] : undefined
   const lines = [
     `# ${oneLine(gap.title)}`, '',
     `Type: ${gap.type}`,
     'Status: open',
     'Blocked by:',
     `Blocking: ${gap.blocking ? 'yes' : 'no'}`,
-    'Source: triage',
+    ...(recommended ? [`Recommended: ${recommended}`] : []),
+    `Source: ${source}`,
     'Map: [map](../map.md)', '',
     '## Question', '',
     gap.question.trim(), '',
     `Why it matters: ${oneLine(gap.why)}`, '',
-    ...(gap.recommendation?.trim() ? [`Recommended answer: ${gap.recommendation.trim()}`, ''] : [])
+    ...(gap.recommendation?.trim() ? [`Recommended answer: ${gap.recommendation.trim()}`, ''] : []),
+    ...(options.length
+      ? ['## Options', '', ...options.map((o, i) => `- ${OPTION_KEYS[i]}. ${oneLine(o.label).replace(/\s+[—–]\s+/g, ' - ')}${o.consequence.trim() ? ` — ${oneLine(o.consequence)}` : ''}`), '']
+      : [])
   ]
   return { file, text: stampGenerated(lines) }
 }
@@ -145,13 +178,14 @@ export function untouched(issue: IssueInfo, source: string) {
   return issue.source === source && issue.pristine && !issue.answered && !issue.commented && (!issue.status || issue.status === 'open')
 }
 
-const replaceable = (issue: IssueInfo) => untouched(issue, 'triage')
-
 /**
- * Which ticket files a triage run removes and creates. `issueFor[i]` is the ticket of `gaps[i]`:
- * an existing one asking the same question, or a new one numbered after the highest kept number.
+ * Which ticket files a run removes and creates (`source`: `triage`, or `questions` for the Questions
+ * tab). `issueFor[i]` is the ticket of `gaps[i]`: an existing one asking the same question, or a new
+ * one numbered after the highest kept number. Only the source's own untouched tickets are replaced.
  */
-export function planTriageIssues(existing: IssueInfo[], gaps: TriageGap[]) {
+export function planTriageIssues(existing: IssueInfo[], gaps: TriageGap[], source = 'triage', { replaceOwn = true } = {}) {
+  // A full re-assessment (triage) replaces its own untouched tickets; "find more" only adds
+  const replaceable = (issue: IssueInfo) => replaceOwn && untouched(issue, source)
   const remove = existing.filter(replaceable).map(i => i.file)
   const kept = existing.filter(i => !replaceable(i))
   let next = Math.max(0, ...kept.map(i => i.number)) + 1
@@ -159,7 +193,7 @@ export function planTriageIssues(existing: IssueInfo[], gaps: TriageGap[]) {
   const issueFor = gaps.map((gap) => {
     const match = kept.find(i => sameQuestion(i.question) === sameQuestion(gap.question))
     if (match) return match.file
-    const rendered = renderGapIssue(gap, next++)
+    const rendered = renderGapIssue(gap, next++, source)
     create.push(rendered)
     return rendered.file
   })
