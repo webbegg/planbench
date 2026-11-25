@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, normalize } from 'node:path'
 import type { Source } from '../../shared/types/notebook'
 import type { RiskLevel, StageApproval, StageKey, StageRecord } from '../../shared/types/stages'
 import type { TriageGap, TriageRecord, TriageResult } from '../../shared/types/triage'
+import { GRILLING_TYPES } from '../../shared/types/issue'
 import { isRiskLevel, isStageKey } from '../../shared/utils/stages'
 import { stageFingerprint, triageInputFingerprint } from './fingerprint'
 import { addDecision, deferIssueText, ISSUE_FILE, ISSUE_PATH, parseIssue, planTriageIssues, resolveIssueText, type IssueInfo } from './issues'
@@ -362,6 +363,7 @@ export async function deferIssue(repoPath: string, slug: string, file: string, a
     const current = await readInside(dir, file)
     if (!current) throw new ScratchError(`${file} not found`, 404)
     const before = parseIssue(file, current.text)
+    if (!GRILLING_TYPES.includes(before.type ?? '')) throw new ScratchError('Only questions can be decided later', 409)
     if (before.blocking) throw new ScratchError('A blocking question can\'t wait: answer it (or accept the recommendation)', 409)
     if (before.status === 'resolved' || before.status === 'closed') throw new ScratchError('This question is already answered', 409)
     const text = deferIssueText(current.text, assumption)
@@ -383,7 +385,8 @@ export async function deferIssue(repoPath: string, slug: string, file: string, a
 export async function writeQuestionIssues(repoPath: string, slug: string, gaps: TriageGap[]): Promise<IssueInfo[]> {
   const dir = await featurePath(repoPath, slug)
   return withLock(dir, async () => {
-    const plan = planTriageIssues(await readIssues(dir), gaps, 'questions')
+    // "Find more": the model was told not to re-ask existing tickets, so missing ones are kept (verify B1)
+    const plan = planTriageIssues(await readIssues(dir), gaps, 'questions', { replaceOwn: false })
     for (const file of plan.remove) await rm(join(dir, file))
     for (const { file, text } of plan.create) await writeInside(dir, file, text)
     const byFile = new Map((await readIssues(dir)).map(i => [i.file, i]))

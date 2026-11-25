@@ -9,12 +9,11 @@ export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')!
   const store = useNotebookStore()
   const [notebook, sources] = await withStoreErrors(() => Promise.all([store.require(id), store.listSources(id)]))
+  const { auth, reason } = aiAuth()
+  if (auth === 'none') throw createError({ status: 503, message: reason })
   const existing = notebook.projectId
     ? (await withStoreErrors(() => store.issues(id))).filter(i => GRILLING_TYPES.includes(i.type ?? ''))
     : []
-
-  const { auth, reason } = aiAuth()
-  if (auth === 'none') throw createError({ status: 503, message: reason })
   let questions
   try {
     questions = await findOpenQuestions(

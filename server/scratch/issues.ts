@@ -102,7 +102,9 @@ export function parseIssue(file: string, text: string): IssueInfo {
  * replacing an earlier answer) and `Status: resolved`. Every other line is kept.
  */
 export function resolveIssueText(text: string, answer: string): string {
-  const doc = setField(parseScratchDoc(text), 'Status', 'resolved')
+  const parsed = setField(parseScratchDoc(text), 'Status', 'resolved')
+  // A deferred ticket's assumption ends with the answer
+  const doc = { ...parsed, headLines: parsed.headLines.filter(line => !/^Assumption:/i.test(line)) }
   let body = doc.body
   const content = answer.trim()
   if (getSection(body, 'Answer') === undefined) {
@@ -162,7 +164,7 @@ export function renderGapIssue(gap: TriageGap, number: number, source = 'triage'
     `Why it matters: ${oneLine(gap.why)}`, '',
     ...(gap.recommendation?.trim() ? [`Recommended answer: ${gap.recommendation.trim()}`, ''] : []),
     ...(options.length
-      ? ['## Options', '', ...options.map((o, i) => `- ${OPTION_KEYS[i]}. ${oneLine(o.label)}${o.consequence.trim() ? ` — ${oneLine(o.consequence)}` : ''}`), '']
+      ? ['## Options', '', ...options.map((o, i) => `- ${OPTION_KEYS[i]}. ${oneLine(o.label).replace(/\s+[—–]\s+/g, ' - ')}${o.consequence.trim() ? ` — ${oneLine(o.consequence)}` : ''}`), '']
       : [])
   ]
   return { file, text: stampGenerated(lines) }
@@ -181,8 +183,9 @@ export function untouched(issue: IssueInfo, source: string) {
  * tab). `issueFor[i]` is the ticket of `gaps[i]`: an existing one asking the same question, or a new
  * one numbered after the highest kept number. Only the source's own untouched tickets are replaced.
  */
-export function planTriageIssues(existing: IssueInfo[], gaps: TriageGap[], source = 'triage') {
-  const replaceable = (issue: IssueInfo) => untouched(issue, source)
+export function planTriageIssues(existing: IssueInfo[], gaps: TriageGap[], source = 'triage', { replaceOwn = true } = {}) {
+  // A full re-assessment (triage) replaces its own untouched tickets; "find more" only adds
+  const replaceable = (issue: IssueInfo) => replaceOwn && untouched(issue, source)
   const remove = existing.filter(replaceable).map(i => i.file)
   const kept = existing.filter(i => !replaceable(i))
   let next = Math.max(0, ...kept.map(i => i.number)) + 1

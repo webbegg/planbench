@@ -43,6 +43,14 @@ export interface IssueOption {
   consequence?: string
 }
 
+/**
+ * Key for a question card: changes when the ticket's question or options change (a re-run can
+ * rewrite the same file), so a pick made on the old options is never recorded against the new ones.
+ */
+export function questionCardKey(issue: Pick<PlanIssue, 'file' | 'question' | 'options' | 'recommendation'>): string {
+  return `${issue.file}\u0000${JSON.stringify([issue.question, issue.options, issue.recommendation])}`
+}
+
 /** The answer recorded when an option is picked. */
 export function optionAnswer(option: IssueOption): string {
   return option.consequence ? `${option.label} — ${option.consequence}` : option.label

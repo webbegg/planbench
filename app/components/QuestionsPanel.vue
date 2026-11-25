@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { PlanIssue } from '#shared/types/issue'
+import { questionCardKey, type PlanIssue } from '#shared/types/issue'
 import { SOURCES_KEY } from '~/composables/useSources'
 
 interface OpenQuestion {
@@ -111,7 +111,7 @@ async function find() {
         </h3>
         <QuestionCard
           v-for="issue in blocking"
-          :key="issue.file"
+          :key="questionCardKey(issue)"
           :issue="issue"
           :saving="recording === issue.file"
           :chat-disabled-reason="chatDisabledReason"
@@ -133,7 +133,7 @@ async function find() {
         </h3>
         <QuestionCard
           v-for="issue in [...other, ...reopenedCards]"
-          :key="issue.file"
+          :key="questionCardKey(issue)"
           :issue="issue"
           :saving="recording === issue.file"
           :chat-disabled-reason="chatDisabledReason"

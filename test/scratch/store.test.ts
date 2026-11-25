@@ -273,14 +273,27 @@ describe('triage', () => {
     await expect(deferIssue(repo, 'pay', 'issues/02-owner.md', 'x')).rejects.toMatchObject({ status: 409 })
   })
 
-  it('found questions become tickets: their own untouched ones are replaced, triage\'s and edited ones kept, repeats skipped', async () => {
+  it('found questions become tickets; finding more only adds, never drops unanswered ones (verify B1), and repeats are skipped', async () => {
     await writeTriage(repo, 'pay', result([gap('Limits')]), [])
     const first = await writeQuestionIssues(repo, 'pay', [gap('Limits'), gap('Wallets', { blocking: false, options: [{ label: 'Apple only', consequence: 'c1' }, { label: 'Both', consequence: 'c2' }], recommendedOption: 1 })])
     expect(first.map(i => i.file)).toEqual(['issues/01-limits.md', 'issues/02-wallets.md'])
     expect(await read('pay', 'issues', '02-wallets.md')).toMatch(/Recommended: B\nSource: questions/)
-    const again = await writeQuestionIssues(repo, 'pay', [gap('Refunds')])
-    expect(again.map(i => i.file)).toEqual(['issues/02-refunds.md'])
-    expect((await readdir(at('pay', 'issues'))).sort()).toEqual(['01-limits.md', '02-refunds.md'])
+    // The model is told not to re-ask existing tickets, so a second run returns only new ones
+    const again = await writeQuestionIssues(repo, 'pay', [gap('Refunds'), gap('Wallets')])
+    expect(again.map(i => i.file)).toEqual(['issues/03-refunds.md', 'issues/02-wallets.md'])
+    expect((await readdir(at('pay', 'issues'))).sort()).toEqual(['01-limits.md', '02-wallets.md', '03-refunds.md'])
+    expect(await writeQuestionIssues(repo, 'pay', [])).toEqual([])
+    expect(await readdir(at('pay', 'issues'))).toHaveLength(3)
+  })
+
+  it('only questions can be decided later, and answering drops the assumption', async () => {
+    await writeTriage(repo, 'pay', result([gap('Limits', { blocking: false })]), [])
+    await writeFile(at('pay', 'issues', '05-task.md'), '# Task\n\nType: task\nStatus: open\nSource: plan\n')
+    await expect(deferIssue(repo, 'pay', 'issues/05-task.md', 'x')).rejects.toMatchObject({ status: 409 })
+    await deferIssue(repo, 'pay', 'issues/01-limits.md', '1000 EUR')
+    const answered = await answerIssue(repo, 'pay', 'issues/01-limits.md', '500 EUR')
+    expect(answered.assumption).toBeUndefined()
+    expect(await read('pay', 'issues', '01-limits.md')).not.toContain('Assumption:')
   })
 
   it('answering rejects anything but an existing ticket file', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { addDecision, deferIssueText, parseIssue, planTriageIssues, renderGapIssue, resolveIssueText } from '../../server/scratch/issues'
-import { deferredQuestions, openQuestions, optionAnswer } from '../../shared/types/issue'
+import { deferredQuestions, openQuestions, optionAnswer, questionCardKey } from '../../shared/types/issue'
 import type { TriageGap } from '../../shared/types/triage'
 
 const gap = (patch: Partial<TriageGap> = {}): TriageGap => ({
@@ -62,6 +62,19 @@ describe('options (decision cards)', () => {
     const { file, text } = renderGapIssue(gap(), 1)
     expect(parseIssue(file, text).options).toBeUndefined()
     expect(parseIssue(file, text.replace('Source: triage', 'Recommended: C\nSource: triage')).recommended).toBeUndefined()
+  })
+
+  it('keeps a label that contains a dash whole', () => {
+    const { file, text } = renderGapIssue(gap({ options: [{ label: 'Yes — with limits', consequence: 'X' }, { label: 'No', consequence: 'Y' }] }), 1)
+    expect(parseIssue(file, text).options![0]).toEqual({ key: 'A', label: 'Yes - with limits', consequence: 'X' })
+  })
+
+  it('a card\'s key changes when its question or options change, so no stale pick survives (verify B2)', () => {
+    const issue = parseIssue('issues/02-p.md', renderGapIssue(gap({ options: [{ label: 'Monthly', consequence: 'm' }, { label: 'Annual', consequence: 'a' }] }), 2).text)
+    const swapped = parseIssue('issues/02-p.md', renderGapIssue(gap({ options: [{ label: 'Annual', consequence: 'a' }, { label: 'Monthly', consequence: 'm' }] }), 2).text)
+    expect(questionCardKey(issue)).toBe(questionCardKey({ ...issue }))
+    expect(questionCardKey(issue)).not.toBe(questionCardKey(swapped))
+    expect(questionCardKey(issue)).not.toBe(questionCardKey({ ...issue, question: 'Other?' }))
   })
 
   it('optionAnswer is the label and its consequence', () => {
