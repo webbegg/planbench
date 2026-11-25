@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { isAbsolute, normalize } from 'node:path'
 import type { Storage } from 'unstorage'
@@ -7,6 +7,7 @@ import type { StageChatMessage } from '../../shared/types/stage-chat'
 import type { RiskLevel, StageKey, StageRecord } from '../../shared/types/stages'
 import { approvalBinding, computeStageStates, isRiskLevel, stagesFor, STAGE_INFO } from '../../shared/utils/stages'
 import { defaultBrigadevRoot, ProgressDocError, resolveBrigadevDoc } from '../progress/brigadev'
+import { stageFingerprint } from '../scratch/fingerprint'
 
 /** Validation or lookup failure the API turns into a 4xx. */
 export class NotebookError extends Error {
@@ -56,11 +57,6 @@ function validateTitle(title: unknown): string {
 function validateRisk(risk: unknown): RiskLevel {
   if (!isRiskLevel(risk)) throw new NotebookError('risk must be low, normal or high')
   return risk
-}
-
-/** sha256 of the stage markdown, ignoring line-ending style and outer whitespace. */
-export function stageFingerprint(markdown: string): string {
-  return createHash('sha256').update(markdown.replace(/\r\n?/g, '\n').trim()).digest('hex')
 }
 
 export type NotebookInput = Pick<Notebook, 'title'> & Partial<Pick<Notebook, 'repoPath'>>
