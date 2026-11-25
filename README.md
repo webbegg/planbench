@@ -70,7 +70,7 @@ The triage agent and the repo-aware chat read your real repository, so every too
 
 | Tools | Rule |
 |---|---|
-| `Read`, `Glob`, `Grep`, `LS`, `NotebookRead`, `TodoWrite` | Allowed for paths inside the repo only. Symlinks are resolved, glob patterns cannot be absolute or contain `..`, and `.env` / `.env.*` files are not readable (`.env.example` is). |
+| `Read`, `Glob`, `Grep`, `LS`, `NotebookRead`, `TodoWrite` | Allowed for paths inside the repo only. Symlinks are resolved, glob patterns cannot be absolute or contain `..`, and files that commonly hold secrets are not readable: `.env` / `.env.*` (`.env.example` is), `.envrc`, `*.env`, `.dev.vars`, `.npmrc`, `.yarnrc.yml`, `.netrc`, `.pypirc`, keys and certificates (`*.pem`, `*.key`, `id_rsa`, …) and anything under `.git/`. |
 | `Write`, `Edit`, `MultiEdit` | Denied: the agents only read. The app itself writes the `.scratch/` files. |
 | MCP tools | No MCP server is configured, and `.mcp.json` / user servers are not loaded. (`mcp__github__get_*`, `list_*` and `search_*` would be the only ones the policy allows.) |
 | Everything else (`Bash`, `WebFetch`, `WebSearch`, `Task`, `NotebookEdit`, other MCP tools) | Denied. |
