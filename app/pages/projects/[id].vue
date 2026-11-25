@@ -204,22 +204,34 @@ async function forgetProject() {
             size="sm"
             class="w-full"
           />
-          <UFormField
-            v-if="intake === 'jira'"
-            label="Ticket URL"
-            required
-          >
-            <UInput
-              v-model="form.ticketUrl"
-              placeholder="https://acme.atlassian.net/browse/PAY-123"
-              class="w-full"
-              autofocus
-            />
-          </UFormField>
+          <!-- Same height for both intakes, so switching never resizes the modal -->
+          <StablePanels :active="intake">
+            <template #description>
+              <p class="text-sm text-muted flex gap-2 py-1">
+                <UIcon
+                  name="i-lucide-pencil-line"
+                  class="shrink-0 mt-0.5"
+                />
+                Describe the task below. Triage checks it against the repository and asks about what is missing.
+              </p>
+            </template>
+            <template #jira>
+              <UFormField
+                label="Ticket URL"
+                required
+              >
+                <UInput
+                  v-model="form.ticketUrl"
+                  placeholder="https://acme.atlassian.net/browse/PAY-123"
+                  class="w-full"
+                />
+              </UFormField>
+            </template>
+          </StablePanels>
           <UFormField
             label="Title"
             :required="intake === 'description'"
-            :help="intake === 'jira' ? 'Defaults to the ticket title.' : undefined"
+            :help="intake === 'jira' ? 'Defaults to the ticket title.' : 'Also names the plan folder in .scratch/.'"
           >
             <UInput
               v-model="form.title"
@@ -235,7 +247,6 @@ async function forgetProject() {
             <UTextarea
               v-model="form.description"
               :rows="6"
-              autoresize
               class="w-full"
             />
           </UFormField>
