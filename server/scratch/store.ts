@@ -300,7 +300,7 @@ export async function writeTriage(
   slug: string,
   result: TriageResult,
   sourceIds: string[],
-  { id, now = new Date() }: { id?: string, now?: Date } = {}
+  { id, now = new Date(), inputFingerprint }: { id?: string, now?: Date, inputFingerprint?: string } = {}
 ): Promise<TriageRecord> {
   const dir = await featurePath(repoPath, slug)
   return withLock(dir, async () => {
@@ -317,7 +317,7 @@ export async function writeTriage(
     const record: TriageRecord = {
       ...result,
       gaps: result.gaps.map((gap, i) => ({ ...gap, issue: plan.issueFor[i] })),
-      inputFingerprint: triageInputFingerprint(docBody(setDocBody(map, body)), sourceIds),
+      inputFingerprint: inputFingerprint ?? triageInputFingerprint(docBody(setDocBody(map, body)), sourceIds),
       ranAt: now.toISOString()
     }
     const state = await readState(dir)

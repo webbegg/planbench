@@ -164,7 +164,19 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
     return items.filter((p): p is Project => !!p).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
   }
 
-  async function createProject(input: ProjectInput & { remoteUrl?: string }) {
+  /** Project registration runs one at a time, so a duplicate check and its write never interleave. */
+  let projectQueue: Promise<unknown> = Promise.resolve()
+  function serialProjects<T>(fn: () => Promise<T>): Promise<T> {
+    const run = projectQueue.then(fn, fn)
+    projectQueue = run.catch(() => undefined)
+    return run
+  }
+
+  function createProject(input: ProjectInput & { remoteUrl?: string }) {
+    return serialProjects(() => registerProject(input))
+  }
+
+  async function registerProject(input: ProjectInput & { remoteUrl?: string }) {
     const repoPath = await validateRepoPath(input.repoPath)
     if (!repoPath) throw new NotebookError('repoPath is required')
     if ((await listProjects()).some(p => p.repoPath === repoPath)) throw new NotebookError('This repository is already a project', 409)
@@ -184,7 +196,11 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
    * already is one opens it (`existed`). Plain folders are refused unless `init` (then `git init`),
    * subfolders point at their repository root, and a missing path is refused.
    */
-  async function addLocalProject(input: ProjectInput & { init?: boolean }): Promise<{ project: Project, existed: boolean }> {
+  function addLocalProject(input: ProjectInput & { init?: boolean }): Promise<{ project: Project, existed: boolean }> {
+    return serialProjects(() => addLocalProjectNow(input))
+  }
+
+  async function addLocalProjectNow(input: ProjectInput & { init?: boolean }): Promise<{ project: Project, existed: boolean }> {
     const path = validateRepoPathLoosely(input.repoPath)
     const existing = (await listProjects()).find(p => p.repoPath === path)
     if (existing) return { project: existing, existed: true }
@@ -197,7 +213,7 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
     } else if (info.root !== path) {
       throw new NotebookError(`This folder is inside the repository at ${info.root}. Add the repository root instead.`)
     }
-    return { project: await createProject({ repoPath: path, name: input.name }), existed: false }
+    return { project: await registerProject({ repoPath: path, name: input.name }), existed: false }
   }
 
   function parseRemote(input: string) {
@@ -670,13 +686,16 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
       title: feature.title,
       briefMarkdown: feature.brief.markdown,
       sources: feature.sources,
+      /** What this run reads; pass it to `saveTriage` so edits made during the run make it stale. */
+      inputFingerprint: triageInputFingerprint(feature.brief.markdown, feature.sources.map(s => s.id)),
       issues: feature.issues.map(({ file, title, type, status }) => ({ file, title, type, status }))
     }
   }
 
-  async function saveTriage(notebookId: string, result: TriageResult) {
+  /** `inputFingerprint`: from the `triageInput` the run started with (default: the intake as it is now). */
+  async function saveTriage(notebookId: string, result: TriageResult, inputFingerprint?: string) {
     const { idx, files: { repoPath, feature } } = await requireFiles(notebookId)
-    return onFiles(() => scratch.writeTriage(repoPath, feature.slug, result, feature.sources.map(s => s.id), { id: idx.id }))
+    return onFiles(() => scratch.writeTriage(repoPath, feature.slug, result, feature.sources.map(s => s.id), { id: idx.id, inputFingerprint }))
   }
 
   async function triage(notebookId: string): Promise<TriageView> {

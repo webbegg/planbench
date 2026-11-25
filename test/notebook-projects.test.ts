@@ -53,6 +53,14 @@ describe('adding a local folder', () => {
     expect(await store.addLocalProject({ repoPath: repo })).toEqual({ existed: true, project: first.project })
   })
 
+  it('registers a folder once when it is added twice at the same moment (advisory)', async () => {
+    await gitInit(repo)
+    const [a, b] = await Promise.all([store.addLocalProject({ repoPath: repo }), store.addLocalProject({ repoPath: repo })])
+    expect([a.existed, b.existed].sort()).toEqual([false, true])
+    expect(a.project.id).toBe(b.project.id)
+    expect((await store.listProjects()).filter(p => p.repoPath === repo)).toHaveLength(1)
+  })
+
   it('refuses plain folders unless asked to initialize git there', async () => {
     const inits: string[] = []
     const local = createNotebookStore(storage, { initRepo: async (path) => {
@@ -271,6 +279,17 @@ describe('triage', () => {
 
     const brief = (await store.require(nb.id)).docMarkdown!
     await store.update(nb.id, { docMarkdown: brief.replace('Apple Pay', 'Google Pay') })
+    expect((await store.triage(nb.id)).stale).toBe(true)
+  })
+
+  it('marks triage stale when the Brief changes while it runs (advisory)', async () => {
+    const project = await store.createProject({ repoPath: repo })
+    const nb = await store.create({ title: 'Pay', projectId: project.id, brief: 'Pay with Apple Pay.' })
+    const input = await store.triageInput(nb.id)
+    // The user edits the Brief while the agent is still reading the old one
+    const brief = (await store.require(nb.id)).docMarkdown!
+    await store.update(nb.id, { docMarkdown: brief.replace('Apple Pay', 'Google Pay') })
+    await store.saveTriage(nb.id, assessment, input.inputFingerprint)
     expect((await store.triage(nb.id)).stale).toBe(true)
   })
 

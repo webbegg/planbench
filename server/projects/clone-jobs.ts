@@ -40,7 +40,9 @@ export function createCloneJobs({ now = Date.now, stallMs = STALL_MS }: { now?: 
   }
 
   function start(input: CloneJobInput, runner: CloneJobRunner): CloneJobView {
-    if ([...entries.values()].some(e => e.job.status === 'running' && e.job.dest === input.dest)) {
+    // Compared case-insensitively: on macOS `Acme/Shop` and `acme/shop` are the same folder
+    const dest = input.dest.toLowerCase()
+    if ([...entries.values()].some(e => e.job.status === 'running' && e.job.dest.toLowerCase() === dest)) {
       throw new CloneError('This repository is already being cloned', 409)
     }
     const controller = new AbortController()

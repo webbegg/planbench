@@ -31,6 +31,8 @@ const READ_ONLY_MCP_RE = /^(?:get|list|search)_/
 /** `.env`, `.env.local`, ... (but not the committed `.env.example` / `.env.sample`). */
 const ENV_FILE_RE = /^\.env(?:\..+)?$/
 const ENV_TEMPLATE_RE = /^\.env\.(?:example|sample|template|dist)$/
+/** Other files that commonly hold secrets: direnv, `*.env`, Wrangler, package-registry and netrc tokens, keys. */
+const SECRET_FILE_RE = /^(?:\.envrc|.+\.env|\.dev\.vars(?:\..+)?|\.npmrc|\.yarnrc\.yml|\.netrc|\.pypirc|.+\.(?:pem|key|p12|pfx)|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?)$/i
 
 function deny(message: string): PermissionResult {
   return { behavior: 'deny', message }
@@ -127,6 +129,9 @@ export function createToolPolicy({ repoPath }: ToolPolicyOptions): ToolPolicy {
     if (!isInside(realTarget(repoPath), target)) return deny(`${tool}: ${value} is outside the repository`)
     const name = basename(target)
     if (ENV_FILE_RE.test(name) && !ENV_TEMPLATE_RE.test(name)) return deny(`${tool}: reading env files (${value}) is not allowed`)
+    if (SECRET_FILE_RE.test(name)) return deny(`${tool}: ${value} may hold secrets and is not readable`)
+    // .git/config can hold a token in a remote URL; nothing under .git is needed to read the code
+    if (relative(realTarget(repoPath), target).split(sep).includes('.git')) return deny(`${tool}: ${value} is inside .git and is not readable`)
     return undefined
   }
 
