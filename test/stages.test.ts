@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { StageKey, StageRecord } from '../shared/types/stages'
-import { computeStageStates, stagesFor, upstreamOf } from '../shared/utils/stages'
+import { afterApproval, computeStageStates, draftPrompt, stagesFor, upstreamOf } from '../shared/utils/stages'
 
 const rec = (key: StageKey, fingerprint: string, approval?: StageRecord['approval']): StageRecord => ({
   key,
@@ -28,6 +28,32 @@ describe('stagesFor', () => {
     expect(upstreamOf('design', 'normal')).toEqual(['research', 'spec'])
     expect(upstreamOf('research', 'normal')).toEqual([])
     expect(upstreamOf('quick', 'low')).toEqual([])
+  })
+})
+
+describe('afterApproval (the AI drafts the next stage)', () => {
+  it('opens the next stage and drafts it when it is still empty', () => {
+    const states = computeStageStates('normal', { research: rec('research', 'r1', approved('r1')) })
+    expect(afterApproval(states, 'research')).toEqual({ next: 'spec', draft: true })
+  })
+
+  it('opens the next stage without drafting when it already has content', () => {
+    const states = computeStageStates('normal', { research: rec('research', 'r1', approved('r1')), spec: rec('spec', 's1') })
+    expect(afterApproval(states, 'research')).toEqual({ next: 'spec', draft: false })
+  })
+
+  it('does nothing when the approval did not take, or after the last stage', () => {
+    expect(afterApproval(computeStageStates('normal', { research: rec('research', 'r1') }), 'research')).toBeUndefined()
+    expect(afterApproval(computeStageStates('low', { quick: rec('quick', 'q1', approved('q1')) }), 'quick')).toBeUndefined()
+  })
+
+  it('asks for a full draft grounded in everything before it, with questions instead of guesses', () => {
+    const prompt = draftPrompt('spec')
+    expect(prompt).toMatch(/Specification/)
+    expect(prompt).toMatch(/Brief/)
+    expect(prompt).toMatch(/approved/i)
+    expect(prompt).toMatch(/repository/i)
+    expect(prompt).toMatch(/question/i)
   })
 })
 

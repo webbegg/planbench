@@ -64,6 +64,22 @@ export function computeStageStates(risk: RiskLevel, records: Partial<Record<Stag
   })
 }
 
+/**
+ * What follows approving `approved`: open the next stage, and have the AI draft it when it is still
+ * empty. Undefined when the approval did not take or `approved` was the last stage.
+ */
+export function afterApproval(states: StageState[], approved: StageKey): { next: StageKey, draft: boolean } | undefined {
+  const i = states.findIndex(s => s.key === approved)
+  const next = states[i + 1]
+  if (i < 0 || states[i]!.status !== 'approved' || !next || next.locked) return undefined
+  return { next: next.key, draft: next.status === 'empty' }
+}
+
+/** The chat message that has the AI write the first draft of a stage. */
+export function draftPrompt(key: StageKey): string {
+  return `Draft the ${STAGE_INFO[key].label} now: fill every section from the Brief and its decisions, the sources, the repository and the approved earlier stages. Mark guesses with [ASSUMPTION], and end with the questions I need to answer to finish it.`
+}
+
 /** Upstream fingerprints an approval of `key` would bind to, or undefined if an upstream stage is not approved. */
 export function approvalBinding(risk: RiskLevel, records: Partial<Record<StageKey, StageRecord>>, key: StageKey) {
   const states = computeStageStates(risk, records)

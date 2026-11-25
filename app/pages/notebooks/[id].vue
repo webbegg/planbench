@@ -9,7 +9,7 @@ import type { Project } from '#shared/types/project'
 import type { RiskLevel, StageKey } from '#shared/types/stages'
 import type { StageChatMessage, StageAnswer } from '#shared/types/stage-chat'
 import { parseAssistantReply } from '#shared/utils/stage-edits'
-import { RISK_LEVELS, STAGE_INFO } from '#shared/utils/stages'
+import { afterApproval, draftPrompt, RISK_LEVELS, STAGE_INFO } from '#shared/utils/stages'
 import { STAGE_TEMPLATES } from '#shared/utils/stage-templates'
 import type { StageTab, TriageBadge } from '~/components/StageRail.vue'
 import type { ProposalView } from '~/components/StageChatPanel.vue'
@@ -127,6 +127,29 @@ async function approveStage() {
   if (!(await flushStage())) return
   const fingerprint = stages.byKey.value.get(key)?.record?.fingerprint
   if (fingerprint) await stages.approve(key, fingerprint)
+  await openNextStage(key)
+}
+
+/** After an approval: open the next stage and, while it is empty, have the AI draft it in the chat. */
+async function openNextStage(approved: StageKey) {
+  const step = afterApproval(stages.states.value, approved)
+  if (!step) return
+  await selectStage(step.next)
+  if (!step.draft) return
+  await stages.save(step.next, undefined, STAGE_TEMPLATES[step.next])
+  asideTab.value = 'chat'
+  if (aiOffReason.value) {
+    toast.add({ title: `${STAGE_INFO[step.next].label} started from its template`, description: 'Turn AI on to have it drafted for you.', icon: 'i-lucide-file-text' })
+    return
+  }
+  await sendInStageChat(draftPrompt(step.next))
+}
+
+/** Sends once the newly selected stage's chat has loaded, so the load can't replace the new turn. */
+async function sendInStageChat(message: string) {
+  await nextTick()
+  await chat.load()
+  await sendChat(message)
 }
 
 function insertResource(source: Source, editor: Editor | undefined = getEditor()) {
@@ -360,7 +383,7 @@ async function deferQuestion(file: string, assumption: string) {
 /** Opens the first stage's chat on this question. */
 async function discussQuestion(issue: PlanIssue) {
   await afterTriage()
-  await sendChat(`Let's settle #${String(issue.number).padStart(2, '0')} "${issue.title}": ${issue.question ?? issue.title}`)
+  await sendInStageChat(`Let's settle #${String(issue.number).padStart(2, '0')} "${issue.title}": ${issue.question ?? issue.title}`)
 }
 
 async function afterTriage() {
