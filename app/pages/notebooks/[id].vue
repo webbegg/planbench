@@ -99,11 +99,12 @@ async function selectStage(tab: StageTab) {
   active.value = tab
 }
 
-// A stage saved without a TipTap doc (just started from a template) is loaded from its markdown
+// A document without TipTap JSON (a stage just started from a template, or a .scratch file edited
+// outside the app) is loaded from its markdown. No update is emitted, so opening never rewrites the file.
 watch([() => notebookEditor.value?.editor, editorKey], ([editor]) => {
-  const record = activeState.value?.record
-  if (!editor || !record || record.doc || !record.docMarkdown.trim()) return
-  editor.commands.setContent(record.docMarkdown, { contentType: 'markdown' })
+  const source = active.value === 'brief' ? notebook.value : activeState.value?.record
+  if (!editor || !source || source.doc || !source.docMarkdown?.trim()) return
+  editor.commands.setContent(source.docMarkdown, { contentType: 'markdown', emitUpdate: false })
 })
 
 async function startStage(mode: 'template' | 'blank') {

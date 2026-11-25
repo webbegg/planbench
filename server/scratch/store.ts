@@ -319,6 +319,33 @@ export async function updateState(repoPath: string, slug: string, fn: (state: Sc
   })
 }
 
+/** Rewrites the title line of `map.md` (`# Map: <title>`), creating the map when missing. */
+export async function setFeatureTitle(repoPath: string, slug: string, title: string) {
+  const dir = await featurePath(repoPath, slug)
+  const clean = title.replace(/\s+/g, ' ').trim()
+  await withLock(dir, async () => {
+    const doc = (await readDoc(dir, MAP_FILE))?.doc
+    const next: ScratchDoc = doc?.headLines.length
+      ? { ...doc, headLines: [`# Map: ${clean}`, ...doc.headLines.slice(1)] }
+      : { headLines: [`# Map: ${clean}`, '', 'Label: wayfinder:map'], gap: '\n', body: doc?.body ?? '' }
+    await writeInside(dir, MAP_FILE, serializeScratchDoc(next))
+  })
+}
+
+/** Moves `.scratch/<slug>` to `.scratch/.archived/<slug>-<UTC stamp>` (hidden from listings, easy to restore). */
+export async function archiveFeature(repoPath: string, slug: string, now = new Date()) {
+  const dir = await featurePath(repoPath, slug)
+  const { root } = await scratchRoot(repoPath)
+  const archive = join(root, '.archived')
+  return withLock(dir, async () => {
+    if (!await assertRealDir(archive, '.scratch/.archived')) await mkdir(archive)
+    const stamp = now.toISOString().replace(/\.\d+Z$/, 'Z').replace(/[-:]/g, '')
+    const target = join(archive, `${slug}-${stamp}`)
+    await rename(dir, target)
+    return target
+  })
+}
+
 function sourceRel(id: string) {
   if (!SOURCE_ID.test(id)) throw new ScratchError(`Invalid source id: ${id}`)
   return `sources/${id}.md`
