@@ -11,8 +11,8 @@ import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk'
 export interface ToolPolicyOptions {
   /** Absolute repository root (the agent's cwd). */
   repoPath: string
-  /** Absolute `<repoPath>/intent/<slug>`. */
-  intentDir: string
+  /** Absolute `<repoPath>/intent/<slug>`; without it every write is denied (read-only agents such as triage). */
+  intentDir?: string
 }
 
 /** `canUseTool`-compatible; the decision only depends on the tool name and input. */
@@ -136,6 +136,7 @@ export function createToolPolicy({ repoPath, intentDir }: ToolPolicyOptions): To
   }
 
   function checkWritePath(tool: string, value: unknown): PermissionResult | undefined {
+    if (!intentDir) return deny(`${tool}: this agent is read-only`)
     if (typeof value !== 'string' || !value) return deny(`${tool}: "file_path" must be a path inside the intent folder`)
     if (ambiguousPath(value)) return deny(`${tool}: use a plain absolute or repo-relative path (no ~ or surrounding spaces)`)
     const target = resolveFrom(value)
@@ -205,7 +206,9 @@ export function createToolPolicy({ repoPath, intentDir }: ToolPolicyOptions): To
         : deny(`${toolName} is not a read-only GitHub tool; only get_*, list_* and search_* are allowed`)
     }
 
-    return deny(`${toolName} is not allowed while building the intent pack (read the repo, write only the intent folder)`)
+    return deny(intentDir
+      ? `${toolName} is not allowed while building the intent pack (read the repo, write only the intent folder)`
+      : `${toolName} is not allowed: this agent is read-only (Read, Grep, Glob)`)
   }
 
   // Fail closed: any error while resolving paths denies the call

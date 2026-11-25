@@ -11,9 +11,10 @@ import {
   updateState,
   writeBrief,
   writeSourceFile,
-  writeStage
+  writeStage,
+  writeTriage
 } from '../../server/scratch/store'
-import { stageFingerprint } from '../../server/scratch/fingerprint'
+import { stageFingerprint, triageInputFingerprint } from '../../server/scratch/fingerprint'
 
 let repo: string
 const at = (...p: string[]) => join(repo, '.scratch', ...p)
@@ -183,5 +184,59 @@ describe('path safety', () => {
     } finally {
       await rm(outside, { recursive: true, force: true })
     }
+  })
+})
+
+describe('triage', () => {
+  const gap = (title: string, patch: Record<string, unknown> = {}) => ({ type: 'grilling' as const, title, question: `${title}?`, why: 'w', blocking: true, ...patch })
+  const result = (gaps: ReturnType<typeof gap>[], fog: string[] = ['Refunds later']) => ({
+    verdict: 'needs-info' as const, risk: 'high' as const, summary: 's', reasons: ['r'], touchedAreas: [], gaps, fog
+  })
+
+  beforeEach(async () => {
+    await createFeature(repo, { slug: 'pay', id: 'nb-1', title: 'Pay', risk: 'normal', brief: 'Pay with Apple Pay.' })
+  })
+
+  it('writes one ticket per gap, the fog into the map and the record into state.json', async () => {
+    const record = await writeTriage(repo, 'pay', result([gap('Limits'), gap('Regions', { type: 'research', blocking: false })]), [])
+    expect(record.gaps.map(g => g.issue)).toEqual(['issues/01-limits.md', 'issues/02-regions.md'])
+    expect(await read('pay', 'issues', '02-regions.md')).toContain('Type: research')
+    const map = await read('pay', 'map.md')
+    expect(map).toContain('## Not yet specified\n\n- Refunds later\n')
+    expect(map).toContain('## Destination\n\nPay with Apple Pay.')
+    const state = JSON.parse(await read('pay', 'state.json'))
+    expect(state.triage).toMatchObject({ verdict: 'needs-info', risk: 'high', inputFingerprint: record.inputFingerprint })
+    expect(state.risk).toBe('normal')
+    const feature = await readFeature(repo, 'pay')
+    expect(feature.state?.triage?.ranAt).toBe(record.ranAt)
+    expect(feature.issues.map(i => i.file)).toEqual(['issues/01-limits.md', 'issues/02-regions.md'])
+  })
+
+  it('re-runs replace only untouched triage tickets', async () => {
+    await writeTriage(repo, 'pay', result([gap('Limits'), gap('Regions')]), [])
+    await writeFile(at('pay', 'issues', '01-limits.md'), `${await read('pay', 'issues', '01-limits.md')}\n## Answer\n\n1000 EUR\n`)
+    const record = await writeTriage(repo, 'pay', result([gap('Limits'), gap('Owner')]), [])
+    expect(record.gaps.map(g => g.issue)).toEqual(['issues/01-limits.md', 'issues/02-owner.md'])
+    expect((await readdir(at('pay', 'issues'))).sort()).toEqual(['01-limits.md', '02-owner.md'])
+    expect(await read('pay', 'issues', '01-limits.md')).toContain('1000 EUR')
+  })
+
+  it('the intake fingerprint ignores the sections triage and grilling write, but not the Destination or sources', async () => {
+    const record = await writeTriage(repo, 'pay', result([gap('Limits')]), ['src1'])
+    const feature = await readFeature(repo, 'pay')
+    expect(triageInputFingerprint(feature.brief.markdown, ['src1'])).toBe(record.inputFingerprint)
+    const withDecision = feature.brief.markdown.replace('## Decisions so far', '## Decisions so far\n\n- [Limits](issues/01-limits.md): 1000 EUR')
+    expect(triageInputFingerprint(withDecision, ['src1'])).toBe(record.inputFingerprint)
+    expect(triageInputFingerprint(feature.brief.markdown.replace('Apple Pay', 'Google Pay'), ['src1'])).not.toBe(record.inputFingerprint)
+    expect(triageInputFingerprint(feature.brief.markdown, ['src1', 'src2'])).not.toBe(record.inputFingerprint)
+  })
+
+  it('state updates keep the triage record and keys the app does not know', async () => {
+    await writeTriage(repo, 'pay', result([]), [])
+    const state = JSON.parse(await read('pay', 'state.json'))
+    await writeFile(at('pay', 'state.json'), JSON.stringify({ ...state, custom: { keep: true } }))
+    await updateState(repo, 'pay', s => ({ ...s, risk: 'high' }))
+    const next = JSON.parse(await read('pay', 'state.json'))
+    expect(next).toMatchObject({ risk: 'high', custom: { keep: true }, triage: { verdict: 'needs-info' } })
   })
 })

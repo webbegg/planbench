@@ -50,9 +50,11 @@ export interface JobRegistryOptions {
   maxEvents?: number
   /** Finished jobs kept per notebook. */
   keepPerNotebook?: number
+  /** Error message when a run is already going for the notebook. */
+  conflictMessage?: string
 }
 
-export function createJobRegistry({ maxEvents = 2000, keepPerNotebook = 5 }: JobRegistryOptions = {}) {
+export function createJobRegistry({ maxEvents = 2000, keepPerNotebook = 5, conflictMessage }: JobRegistryOptions = {}) {
   const entries = new Map<string, Entry>()
   const byNotebook = new Map<string, string[]>()
 
@@ -72,7 +74,7 @@ export function createJobRegistry({ maxEvents = 2000, keepPerNotebook = 5 }: Job
   }
 
   function startJob(notebookId: string, runner: JobRunner): Job {
-    if (latestEntry(notebookId)?.job.status === 'running') throw new JobConflictError()
+    if (latestEntry(notebookId)?.job.status === 'running') throw new JobConflictError(conflictMessage)
 
     const job: Job = { id: randomUUID(), notebookId, status: 'running', events: [], startedAt: new Date().toISOString() }
     const controller = new AbortController()
@@ -99,7 +101,7 @@ export function createJobRegistry({ maxEvents = 2000, keepPerNotebook = 5 }: Job
         finish('error', message)
       })
       .then(() => {
-        if (job.status === 'cancelled') emit({ at: new Date().toISOString(), kind: 'status', text: 'Build cancelled' })
+        if (job.status === 'cancelled') emit({ at: new Date().toISOString(), kind: 'status', text: 'Cancelled' })
         prune(notebookId)
       })
 
@@ -138,4 +140,12 @@ let registry: JobRegistry | undefined
 export function useIntentJobs(): JobRegistry {
   registry ??= createJobRegistry()
   return registry
+}
+
+let triageRegistry: JobRegistry | undefined
+
+/** Triage runs (one at a time per notebook), separate from builds. */
+export function useTriageJobs(): JobRegistry {
+  triageRegistry ??= createJobRegistry({ keepPerNotebook: 2, conflictMessage: 'Triage is already running for this notebook' })
+  return triageRegistry
 }

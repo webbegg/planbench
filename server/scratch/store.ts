@@ -3,13 +3,16 @@ import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/
 import { dirname, isAbsolute, join, normalize } from 'node:path'
 import type { Source } from '../../shared/types/notebook'
 import type { RiskLevel, StageApproval, StageKey, StageRecord } from '../../shared/types/stages'
+import type { TriageRecord, TriageResult } from '../../shared/types/triage'
 import { isRiskLevel, isStageKey } from '../../shared/utils/stages'
-import { stageFingerprint } from './fingerprint'
+import { stageFingerprint, triageInputFingerprint } from './fingerprint'
+import { ISSUE_FILE, parseIssue, planTriageIssues, type IssueInfo } from './issues'
 import {
   docBody,
   docTitle,
   featureDir,
   isFeatureSlug,
+  setSection,
   parseScratchDoc,
   parseSourceFile,
   serializeScratchDoc,
@@ -36,6 +39,9 @@ export interface ScratchState {
   risk: RiskLevel
   createdAt: string
   approvals: Partial<Record<StageKey, StageApproval>>
+  triage?: TriageRecord
+  /** Keys written by something else; kept on every update. */
+  [extra: string]: unknown
 }
 
 export interface FeatureSummary {
@@ -54,6 +60,8 @@ export interface ScratchFeature {
   brief: { markdown: string, fingerprint: string, updatedAt?: string }
   stages: Partial<Record<StageKey, StageRecord>>
   sources: Source[]
+  /** Wayfinder tickets in `issues/`, by number. */
+  issues: IssueInfo[]
 }
 
 /** Stage document per stage key, relative to the feature folder. `quick` shares `spec.md`. */
@@ -154,7 +162,13 @@ function parseState(text: string | undefined): ScratchState | undefined {
   for (const [key, value] of Object.entries(raw.approvals ?? {})) {
     if (isStageKey(key) && typeof value?.fingerprint === 'string') approvals[key] = value
   }
+  const triage = raw.triage && typeof raw.triage === 'object' && typeof raw.triage.inputFingerprint === 'string' && Array.isArray(raw.triage.gaps)
+    ? raw.triage
+    : undefined
+  const { triage: _triage, ...rest } = raw
   return {
+    ...rest,
+    ...(triage && { triage }),
     version: 1,
     id: typeof raw.id === 'string' && raw.id ? raw.id : randomUUID(),
     risk: isRiskLevel(raw.risk) ? raw.risk : 'normal',
@@ -260,8 +274,56 @@ export async function readFeature(repoPath: string, slug: string, notebookId?: s
     ...(state && { state }),
     brief: { markdown: briefMarkdown, fingerprint: stageFingerprint(briefMarkdown), ...(map && { updatedAt: map.mtime }) },
     stages,
-    sources: await readSources(dir, notebookId ?? state?.id ?? slug)
+    sources: await readSources(dir, notebookId ?? state?.id ?? slug),
+    issues: await readIssues(dir)
   }
+}
+
+async function readIssues(dir: string): Promise<IssueInfo[]> {
+  if (!await assertRealDir(join(dir, 'issues'), 'issues')) return []
+  const names = (await readdir(join(dir, 'issues'))).filter(n => ISSUE_FILE.test(n))
+  const issues = await Promise.all(names.map(async (name) => {
+    const file = await readInside(dir, `issues/${name}`).catch(() => undefined)
+    return file && parseIssue(`issues/${name}`, file.text)
+  }))
+  return issues.filter((i): i is IssueInfo => !!i).sort((a, b) => a.number - b.number || a.file.localeCompare(b.file))
+}
+
+/**
+ * Applies a triage assessment: replaces its own untouched tickets, writes one ticket per new gap,
+ * puts the fog in the map's "Not yet specified" section and records the result in `state.json`.
+ * The planning depth is not changed: the user accepts or overrides the recommendation.
+ */
+export async function writeTriage(
+  repoPath: string,
+  slug: string,
+  result: TriageResult,
+  sourceIds: string[],
+  { id, now = new Date() }: { id?: string, now?: Date } = {}
+): Promise<TriageRecord> {
+  const dir = await featurePath(repoPath, slug)
+  return withLock(dir, async () => {
+    const plan = planTriageIssues(await readIssues(dir), result.gaps)
+    for (const file of plan.remove) await rm(join(dir, file))
+    for (const { file, text } of plan.create) await writeInside(dir, file, text)
+
+    const map = (await readDoc(dir, MAP_FILE))?.doc
+      ?? { headLines: [`# Map: ${slug}`, '', 'Label: wayfinder:map'], gap: '\n', body: '' }
+    const fog = result.fog.map(item => `- ${item.replace(/\s+/g, ' ')}`).join('\n')
+    const body = setSection(docBody(map), 'Not yet specified', fog)
+    await writeInside(dir, MAP_FILE, serializeScratchDoc(setDocBody(map, body)))
+
+    const record: TriageRecord = {
+      ...result,
+      gaps: result.gaps.map((gap, i) => ({ ...gap, issue: plan.issueFor[i] })),
+      inputFingerprint: triageInputFingerprint(docBody(setDocBody(map, body)), sourceIds),
+      ranAt: now.toISOString()
+    }
+    const state = await readState(dir)
+      ?? { version: 1 as const, id: id ?? randomUUID(), risk: 'normal' as const, createdAt: now.toISOString(), approvals: {} }
+    await writeInside(dir, STATE_FILE, `${JSON.stringify({ ...state, triage: record }, null, 2)}\n`)
+    return record
+  })
 }
 
 async function readSources(dir: string, notebookId: string) {

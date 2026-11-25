@@ -9,7 +9,8 @@ import type { StageChatMessage } from '../../shared/types/stage-chat'
 import type { RiskLevel, StageKey, StageRecord } from '../../shared/types/stages'
 import { approvalBinding, computeStageStates, isRiskLevel, stagesFor, STAGE_INFO } from '../../shared/utils/stages'
 import { defaultBrigadevRoot, ProgressDocError, resolveBrigadevDoc } from '../progress/brigadev'
-import { stageFingerprint } from '../scratch/fingerprint'
+import type { TriageResult, TriageView } from '../../shared/types/triage'
+import { stageFingerprint, triageInputFingerprint } from '../scratch/fingerprint'
 import * as scratch from '../scratch/store'
 
 /** Validation or lookup failure the API turns into a 4xx. */
@@ -573,13 +574,48 @@ export function createNotebookStore(storage: Storage, options: NotebookStoreOpti
     }
   }
 
+  // ---- triage ----
+
+  async function requireFiles(notebookId: string) {
+    const loaded = await requireLoaded(notebookId)
+    if (!loaded.files) throw new NotebookError('Triage reads the repository: move this notebook into a project first')
+    return { ...loaded, files: loaded.files }
+  }
+
+  /** Everything the triage agent reads: the repo, the intake (Brief + sources) and the tickets already written. */
+  async function triageInput(notebookId: string) {
+    const { files: { repoPath, feature } } = await requireFiles(notebookId)
+    return {
+      repoPath,
+      slug: feature.slug,
+      title: feature.title,
+      briefMarkdown: feature.brief.markdown,
+      sources: feature.sources,
+      issues: feature.issues.map(({ file, title, type, status }) => ({ file, title, type, status }))
+    }
+  }
+
+  async function saveTriage(notebookId: string, result: TriageResult) {
+    const { idx, files: { repoPath, feature } } = await requireFiles(notebookId)
+    return onFiles(() => scratch.writeTriage(repoPath, feature.slug, result, feature.sources.map(s => s.id), { id: idx.id }))
+  }
+
+  async function triage(notebookId: string): Promise<TriageView> {
+    const { files } = await requireLoaded(notebookId)
+    const record = files?.feature.state?.triage
+    if (!files || !record) return { stale: false }
+    const current = triageInputFingerprint(files.feature.brief.markdown, files.feature.sources.map(s => s.id))
+    return { triage: record, stale: current !== record.inputFingerprint }
+  }
+
   return {
     brigadevRoot,
     listProjects, getProject, requireProject, createProject, removeProject, syncProject, adoptLegacyNotebooks,
     list, get, require, create, update, remove,
     stages, saveStage, approveStage, revokeStage,
     chatMessages, appendChatMessage, clearChat,
-    listSources, getSource, addSource, updateSource, removeSource
+    listSources, getSource, addSource, updateSource, removeSource,
+    triageInput, saveTriage, triage
   }
 }
 

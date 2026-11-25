@@ -3,13 +3,13 @@ import type { EditorCustomHandlers, EditorSuggestionMenuItem, TabsItem } from '@
 import { Extension } from '@tiptap/core'
 import type { Editor, JSONContent } from '@tiptap/core'
 import { useDebounceFn } from '@vueuse/core'
-import type { Source } from '#shared/types/notebook'
+import type { Notebook, Source } from '#shared/types/notebook'
 import type { RiskLevel, StageKey } from '#shared/types/stages'
 import type { StageChatMessage } from '#shared/types/stage-chat'
 import { parseAssistantReply } from '#shared/utils/stage-edits'
 import { RISK_LEVELS, STAGE_INFO } from '#shared/utils/stages'
 import { STAGE_TEMPLATES } from '#shared/utils/stage-templates'
-import type { StageTab } from '~/components/StageRail.vue'
+import type { StageTab, TriageBadge } from '~/components/StageRail.vue'
 import type { ProposalView } from '~/components/StageChatPanel.vue'
 import { acceptTr, buildSuggestions, rejectTr, setSuggestionsTr, Suggestions } from '~/components/editor/suggestions/SuggestionsExtension'
 import type { Suggestion } from '~/components/editor/suggestions/SuggestionsExtension'
@@ -40,14 +40,18 @@ const notebookEditor = useTemplateRef('notebookEditor')
 const getEditor = () => notebookEditor.value?.editor
 
 const active = ref<StageTab>('brief')
-const activeState = computed(() => active.value === 'brief' ? undefined : stages.byKey.value.get(active.value))
+/** The active planning stage; undefined on the Brief and Triage tabs. */
+const stageKey = computed<StageKey | undefined>(() => active.value === 'brief' || active.value === 'triage' ? undefined : active.value)
+const activeState = computed(() => stageKey.value && stages.byKey.value.get(stageKey.value))
 // The editor is shown for the Brief and for any stage that has been started
 const showEditor = computed(() => active.value === 'brief' || !!activeState.value?.record)
-const editorKey = computed(() => `${active.value}:${activeState.value?.locked ? 'ro' : 'rw'}`)
+// Bumped when the Brief changes on disk under the editor (triage writes the map's fog)
+const briefVersion = ref(0)
+const editorKey = computed(() => `${active.value}:${activeState.value?.locked ? 'ro' : 'rw'}:${briefVersion.value}`)
 
 // After a risk change the active stage may no longer be part of the pipeline
 watch(stages.states, (list) => {
-  if (active.value !== 'brief' && !list.some(s => s.key === active.value)) active.value = 'brief'
+  if (stageKey.value && !list.some(s => s.key === stageKey.value)) active.value = 'brief'
 })
 
 // Autosave the Brief (JSON + markdown export, read by the INTENT writer and the questions endpoint)
@@ -55,6 +59,7 @@ watch(stages.states, (list) => {
 const saveDoc = useDebounceFn((value: JSONContent, docMarkdown: string | undefined) => {
   return save({ doc: value, docMarkdown })
 }, 800)
+let briefSave: Promise<unknown> | undefined
 
 // Stage autosave: one pending write at a time, flushed before switching stages, approving or building
 let pendingStage: { key: StageKey, doc: JSONContent, markdown: string } | undefined
@@ -85,10 +90,10 @@ const doc = computed({
     if (active.value === 'brief') {
       if (!notebook.value) return
       notebook.value.doc = value
-      saveDoc(value, getEditor()?.getMarkdown())
-    } else if (activeState.value && !activeState.value.locked) {
-      stages.setLocalDoc(active.value, value)
-      queueStageSave(active.value, value)
+      briefSave = saveDoc(value, getEditor()?.getMarkdown())
+    } else if (stageKey.value && activeState.value && !activeState.value.locked) {
+      stages.setLocalDoc(stageKey.value, value)
+      queueStageSave(stageKey.value, value)
     }
   }
 })
@@ -108,13 +113,14 @@ watch([() => notebookEditor.value?.editor, editorKey], ([editor]) => {
 })
 
 async function startStage(mode: 'template' | 'blank') {
-  if (active.value === 'brief') return
-  await stages.save(active.value, undefined, mode === 'template' ? STAGE_TEMPLATES[active.value] : '')
+  const key = stageKey.value
+  if (!key) return
+  await stages.save(key, undefined, mode === 'template' ? STAGE_TEMPLATES[key] : '')
 }
 
 async function approveStage() {
-  if (active.value === 'brief') return
-  const key = active.value
+  const key = stageKey.value
+  if (!key) return
   if (!(await flushStage())) return
   const fingerprint = stages.byKey.value.get(key)?.record?.fingerprint
   if (fingerprint) await stages.approve(key, fingerprint)
@@ -132,8 +138,7 @@ function insertQuestions(questions: string[]) {
 
 // --- Side chat: context per stage, AI edits shown as inline suggestions ---
 const aiStatus = useAiStatus()
-const chatStage = computed(() => (active.value === 'brief' ? undefined : active.value))
-const chat = useStageChat(id, chatStage)
+const chat = useStageChat(id, stageKey)
 const chatSelection = ref<string>()
 const pendingSuggestions = ref<Suggestion[]>([])
 const failedByMessage = ref<Record<string, number>>({})
@@ -258,9 +263,43 @@ const asideTabs = [
 ] satisfies TabsItem[]
 
 // Stages open on their chat
-watch(active, (tab) => {
-  if (tab !== 'brief') asideTab.value = 'chat'
+watch(stageKey, (key) => {
+  if (key) asideTab.value = 'chat'
 })
+
+// --- Triage (project notebooks: it reads the repository) ---
+async function reloadBrief() {
+  const fresh = await api<Notebook>(`/api/notebooks/${id}`)
+  notebook.value = fresh
+  briefVersion.value++
+}
+const triage = useTriage(id, reloadBrief)
+onMounted(() => {
+  if (notebook.value?.projectId) triage.load()
+})
+
+const triageBadge = computed<TriageBadge | undefined>(() => {
+  if (!notebook.value?.projectId) return undefined
+  const { triage: result, stale } = triage.view.value
+  if (triage.running.value) return { label: 'Running', color: 'info', icon: 'i-lucide-loader', iconClass: 'text-info animate-spin' }
+  if (!result) return { label: 'Not run', color: 'neutral', icon: 'i-lucide-circle-dashed', iconClass: 'text-muted' }
+  if (stale) return { label: 'Stale', color: 'warning', icon: 'i-lucide-history', iconClass: 'text-warning' }
+  return result.verdict === 'ready'
+    ? { label: 'Ready', color: 'success', icon: 'i-lucide-circle-check', iconClass: 'text-success' }
+    : { label: 'Needs info', color: 'warning', icon: 'i-lucide-circle-help', iconClass: 'text-warning' }
+})
+
+async function runTriage() {
+  await triage.start(async () => {
+    await flushStage()
+    await briefSave
+  })
+}
+
+function afterTriage() {
+  const first = stages.states.value[0]?.key
+  if (first) selectStage(first)
+}
 
 function setProgressDoc(value: string | undefined) {
   if (notebook.value) notebook.value.progressDoc = value
@@ -367,12 +406,28 @@ useSeoMeta({ title: () => notebook.value?.title ?? 'Notebook' })
           :states="stages.states.value"
           :risk="stages.risk.value"
           :busy="stages.busy.value"
+          :triage="triageBadge"
           @update:active="selectStage"
           @update:risk="setRisk"
         />
       </aside>
 
       <div class="min-w-0 flex-1">
+        <TriagePanel
+          v-if="active === 'triage'"
+          :view="triage.view.value"
+          :job="triage.job.value"
+          :running="triage.running.value"
+          :error="triage.error.value"
+          :risk="stages.risk.value"
+          :slug="notebook.slug"
+          :busy="stages.busy.value"
+          :disabled-reason="aiStatus?.auth === 'none' ? aiStatus.reason || 'AI is not configured.' : undefined"
+          @run="runTriage"
+          @cancel="triage.cancel()"
+          @use-risk="setRisk"
+          @next="afterTriage"
+        />
         <StageBar
           v-if="activeState"
           :state="activeState"

@@ -179,3 +179,35 @@ describe('adopting notebooks made before projects', () => {
     expect(await readdir(at())).toEqual(['old-plan'])
   })
 })
+
+describe('triage', () => {
+  const assessment = {
+    verdict: 'needs-info' as const, risk: 'high' as const, summary: 's', reasons: [], touchedAreas: [], fog: [],
+    gaps: [{ type: 'grilling' as const, title: 'Limits', question: 'Max amount?', why: 'w', blocking: true }]
+  }
+
+  it('gives triage the intake and repo, stores its result, and marks it stale when the intake changes', async () => {
+    const project = await store.createProject({ repoPath: repo })
+    const nb = await store.create({ title: 'Pay', projectId: project.id, brief: 'Pay with Apple Pay.' })
+    const input = await store.triageInput(nb.id)
+    expect(input).toMatchObject({ repoPath: repo, title: 'Pay', issues: [] })
+    expect(input.briefMarkdown).toContain('Pay with Apple Pay.')
+    expect(await store.triage(nb.id)).toEqual({ stale: false })
+
+    const record = await store.saveTriage(nb.id, assessment)
+    expect(record.gaps[0]!.issue).toBe('issues/01-limits.md')
+    expect(await store.triage(nb.id)).toEqual({ triage: record, stale: false })
+    expect((await store.require(nb.id)).risk).toBe('normal')
+    expect((await store.triageInput(nb.id)).issues.map(i => i.file)).toEqual(['issues/01-limits.md'])
+
+    const brief = (await store.require(nb.id)).docMarkdown!
+    await store.update(nb.id, { docMarkdown: brief.replace('Apple Pay', 'Google Pay') })
+    expect((await store.triage(nb.id)).stale).toBe(true)
+  })
+
+  it('needs a project', async () => {
+    const nb = await store.create({ title: 'Loose' })
+    await expect(store.triageInput(nb.id)).rejects.toMatchObject({ status: 400 })
+    expect(await store.triage(nb.id)).toEqual({ stale: false })
+  })
+})
