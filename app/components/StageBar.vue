@@ -103,7 +103,7 @@ const approvedAt = computed(() => {
       class="rounded-lg border border-dashed border-default p-6 text-center"
     >
       <p class="mb-4 text-sm text-muted">
-        Start {{ info.label }} from the course structure, or with a blank page.
+        Start {{ info.label }} from the planning stages, or with a blank page.
       </p>
       <div class="flex justify-center gap-2">
         <UButton

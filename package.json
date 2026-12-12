@@ -1,6 +1,17 @@
 {
   "name": "planbench",
   "private": true,
+  "description": "A notebook to plan a feature against its repository and hand task tickets to coding agents.",
+  "license": "MIT",
+  "author": "Marcos Juan",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webbegg/planbench.git"
+  },
+  "homepage": "https://github.com/webbegg/planbench",
+  "engines": {
+    "node": "^24.15.0 || >=26.0.0"
+  },
   "type": "module",
   "scripts": {
     "build": "nuxt build",

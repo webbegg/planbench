@@ -1,10 +1,50 @@
 # planbench
 
-A Notion-like notebook to plan a feature in a repository: collect its resources (notes, URLs/PDFs, GitHub, Jira), triage it against the code, write the research, spec, design and plan stages, and split the approved plan into task tickets a coding agent works through. Everything lives in the repo's `.scratch/<slug>/` folder, in the [mattpocock/skills](https://github.com/mattpocock/skills) local-tracker layout.
+A notebook to plan a feature against its repository and hand task tickets to coding agents.
 
-Built on the [Nuxt UI editor template](https://github.com/nuxt-ui-templates/editor). Research and decisions: [`docs/research/intent-notebook.md`](docs/research/intent-notebook.md).
+[![CI](https://github.com/webbegg/planbench/actions/workflows/ci.yml/badge.svg)](https://github.com/webbegg/planbench/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Nuxt 4](https://img.shields.io/badge/Nuxt-4-00DC82?logo=nuxt&logoColor=white)](https://nuxt.com)
+[![Nuxt UI](https://img.shields.io/badge/Nuxt%20UI-4-00DC82?logo=nuxt&logoColor=white)](https://ui.nuxt.com)
+[![TypeScript](https://img.shields.io/badge/language-TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 
-## Setup
+<!-- screenshot -->
+
+## Why
+
+A coding agent does better work from a reviewed plan than from a one-line prompt, but the plan has to come from somewhere: the Jira ticket, the GitHub issue, a PDF, a few notes, and the code itself. planbench is a single place to collect those resources, check them against the real repository, write the plan in stages you approve one by one, and turn the approved plan into ticket files an agent can work through. Everything is saved as markdown in the repo, so the plan and its tickets stay plain files you can read, diff and hand over.
+
+## How it works
+
+```text
+resources → triage → research → spec → design → plan → task tickets
+```
+
+1. **Resources.** Add notes, URLs, PDFs, GitHub repos/issues/PRs and Jira issues to a notebook. Each one is kept as a markdown snapshot you can summarize and refresh.
+2. **Triage.** An agent reads the linked repository (read-only) and the resources, and proposes a risk level.
+3. **Research, spec, design, plan.** Normal and high-risk work goes through these four stages in order; low-risk work uses a single **Quick plan**. Each stage is a document you edit (with AI help if you want it) and approve before the next one unlocks.
+4. **Task tickets.** **Create tasks** splits the approved plan's `## Tasks` into ticket files.
+
+The output goes to `.scratch/<slug>/` in the repository, in the [mattpocock/skills](https://github.com/mattpocock/skills) local-tracker layout (a map, the stage documents and an `issues/` folder). See [Task tickets](#task-tickets) for the ticket format. Hand that folder to your coding agent.
+
+Built on the [Nuxt UI editor template](https://github.com/nuxt-ui-templates/editor). Design research and decisions: [`docs/research/intent-notebook.md`](docs/research/intent-notebook.md).
+
+## Features
+
+- Several notebooks, each a rich-text editor (Nuxt UI `UEditor` on TipTap) with autosave and optional inline AI completions.
+- Projects: point a notebook at a local folder, or clone a repository from a URL.
+- Resource adapters for plain notes, web pages, PDFs, GitHub (repo, issue, PR) and Jira Cloud issues, with per-resource summaries and refresh.
+- A repo-aware triage agent and per-stage chat that read your repository through a read-only tool policy ([Agent tool policy](#agent-tool-policy)).
+- Clarifying questions per notebook, with tickets you can answer or defer.
+- A staged pipeline with risk levels (low, normal, high) and approval gating between stages.
+- Task tickets generated from the plan, with `Blocked by` derived from each task's `Depends on:` line.
+- A **Progress** tab combining ticket statuses, repo commits and brigadev feature docs ([Track implementation progress](#track-implementation-progress)).
+- AI authentication through an API key or, for personal use, your local Claude Code login ([AI auth](#ai-auth)).
+- Local-first security: loopback-only host check and CSRF guard ([Security model](#security-model-local-first)).
+
+## Quick start
+
+Requires Node.js 24 (see `engines` in `package.json`) and [pnpm](https://pnpm.io).
 
 ```bash
 pnpm install
@@ -12,17 +52,28 @@ cp .env.example .env   # set ANTHROPIC_API_KEY (or see "AI auth" below)
 pnpm dev               # http://localhost:3000
 ```
 
-Source adapters read these optional variables from `.env`:
+Plain URLs and PDFs need no configuration. GitHub and Jira sources need the tokens listed below.
 
-| Variable | Used for |
-|---|---|
-| `NUXT_GITHUB_TOKEN` (or `GITHUB_TOKEN`) | GitHub repo, issue and PR sources. Needed for private repos and higher rate limits. |
-| `NUXT_JIRA_SITE` | Your Jira Cloud site, e.g. `acme.atlassian.net`. When set, credentials are only sent to this host. |
-| `NUXT_JIRA_EMAIL`, `NUXT_JIRA_API_TOKEN` | Jira issue sources ([create an API token](https://id.atlassian.com/manage-profile/security/api-tokens)). |
+## Configuration
 
-Plain URLs and PDFs need no configuration.
+Copy `.env.example` to `.env`. Every variable is optional except as noted.
 
-Models can be overridden with `NUXT_AI_FAST_MODEL` (completions, summaries), `NUXT_AI_MODEL` (clarifying questions) and `NUXT_AI_AGENT_MODEL` (the triage agent, default `claude-opus-5-5`).
+| Variable | Default | Purpose |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | none | Anthropic key for completions, summaries, questions, triage and chat. Without it (and with `NUXT_AI_AUTH=auto`) AI is off. |
+| `NUXT_AI_AUTH` | `auto` | How AI calls authenticate: `auto`, `api-key`, `claude-code` or `none`. See [AI auth](#ai-auth). |
+| `NUXT_AI_CLAUDE_CODE_PATH` | the Agent SDK's bundled binary | Path to an installed `claude`, used by `NUXT_AI_AUTH=claude-code`. |
+| `NUXT_AI_FAST_MODEL` | `claude-haiku-5-5` | Model for inline completions and summaries. |
+| `NUXT_AI_MODEL` | `claude-sonnet-5-5` | Model for clarifying questions and stage chat. |
+| `NUXT_AI_AGENT_MODEL` | `claude-opus-5-5` | Claude Agent SDK model for the triage agent. |
+| `NUXT_GITHUB_TOKEN` (or `GITHUB_TOKEN`) | none | GitHub repo, issue and PR sources. Needed for private repos and higher rate limits. `GITHUB_TOKEN` is the fallback when `NUXT_GITHUB_TOKEN` is empty. |
+| `NUXT_JIRA_SITE` | none | Your Jira Cloud site, e.g. `acme.atlassian.net`. When set, credentials are only sent to this host. |
+| `NUXT_JIRA_EMAIL`, `NUXT_JIRA_API_TOKEN` | none | Jira issue sources ([create an API token](https://id.atlassian.com/manage-profile/security/api-tokens)). |
+| `NUXT_ALLOWED_HOSTS` | none (loopback only) | Comma-separated hostnames accepted besides `localhost`, `127.0.0.1` and `[::1]`. Setting it disables `claude-code` auth and, in `auto` mode, folder browsing. |
+| `NUXT_PROGRESS_BRIGADEV_ROOT` | `~/.brigadev` | Folder the Progress tab accepts brigadev feature docs from. |
+| `NUXT_PROJECTS_CLONE_ROOT` | `~/.planbench/repos` | Folder that "Clone from URL" clones repositories into. |
+| `NUXT_PROJECTS_BROWSE` | `auto` | Folder autocomplete in "Add project": `auto` (on only while `NUXT_ALLOWED_HOSTS` is empty), `on` or `off`. |
+| `HOST` | all interfaces | Production server only (Nitro): the interface to bind. Use `127.0.0.1`. |
 
 ## AI auth
 
@@ -88,7 +139,7 @@ It reads two sources:
 
 ## Security model (local-first)
 
-Notebooks and projects are saved in `.data/planbench/`. A folder from before the rename (`.data/artifactos/`) is moved there the first time the server starts, unless `.data/planbench/` already has data.
+Notebooks and projects are saved in `.data/planbench/`. A data folder from before the project was renamed is moved there the first time the server starts, unless `.data/planbench/` already has data.
 
 planbench is a single-user app that runs on your machine. It reads your tokens and writes files into the repos you point it at.
 
@@ -106,6 +157,21 @@ HOST=127.0.0.1 node .output/server/index.mjs
 | Command | Purpose |
 |---|---|
 | `pnpm dev` | Dev server |
-| `pnpm test` | Unit tests (vitest) |
-| `pnpm typecheck` | Type check |
+| `pnpm build` | Production build into `.output/` |
+| `pnpm preview` | Preview the production build locally |
 | `pnpm lint` | ESLint |
+| `pnpm typecheck` | Type check (`nuxt typecheck`) |
+| `pnpm test` | Unit tests (`vitest run`) |
+| `pnpm postinstall` | Runs `nuxt prepare` automatically after install |
+
+## Testing
+
+```bash
+pnpm test
+```
+
+The unit tests (vitest, in `test/`) cover the stage pipeline, notebook and project stores, source adapters, the agent tool policy, the CSRF guard, ticket generation and progress tracking. CI runs lint, typecheck and the tests on every push.
+
+## License
+
+[MIT](LICENSE). Copyright (c) 2026 Marcos Juan; the Nuxt UI editor template this builds on is Copyright (c) 2025 Nuxt UI Templates.

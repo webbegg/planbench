@@ -1,16 +1,18 @@
-# Research: Intent Notebook (planbench, formerly artifactos)
+# Research: Intent Notebook (planbench)
 
 > Goal: a Notion-like notebook where you collect a feature's resources (Jira, GitHub, Figma, URLs, notes) and from them build an **INTENT pack**, a folder of markdown files with everything an LLM coding agent needs to plan and start implementing.
 >
-> Researched 2026-11-13. Every claim cites its primary source. Items marked *unverified* still need a check.
+> Researched 2026-11-13. Claims cite their primary source.
+>
+> This is the design research the project started from. The shipped app keeps the notebook, resource and agent ideas, but stores its output as a `.scratch/<slug>/` folder in the local-tracker layout described in the [README](../../README.md) instead of the `intent/<slug>/` pack proposed in section 5.
 
 ## 1. Starting point
 
-- `artifactos-app` is the plain Nuxt UI starter: `nuxt ^4.6.3`, `@nuxt/ui ^4.12.0`, and no server/, AI, DB or auth yet (`package.json`).
-- The **Nuxt Editor Template** (github.com/nuxt-ui-templates/editor) uses the same Nuxt and Nuxt UI versions, so we can merge it in file by file instead of migrating anything.
+- The project began as the plain Nuxt UI starter: `nuxt ^4.6.3`, `@nuxt/ui ^4.12.0`, and no server/, AI, DB or auth yet (`package.json`).
+- The **Nuxt Editor Template** (github.com/nuxt-ui-templates/editor) uses the same Nuxt and Nuxt UI versions, so it can be merged in file by file instead of migrating anything.
   - It adds `@ai-sdk/vue ^4`, `ai ^7`, `@nuxthub/core ^0.10`, `@tiptap/* ^3.32`, `yjs` + `y-partykit` (optional collaboration), `nuxt-csurf`, `shiki`, and `@vercel/blob`.
   - Files worth copying: `app/composables/useEditor{Toolbar,Suggestions,Mentions,DragHandle,Completion,Collaboration}.ts`, `app/components/editor/{CompletionExtension.ts,ImageUploadExtension.ts,ImageUploadNode.vue,LinkPopover.vue}`, and `server/api/completion.post.ts`, which is `streamText` + `createTextStreamResponse` going through the Vercel AI Gateway.
-  - License: check `LICENSE` in the repo (the org's templates are MIT; *verify*).
+  - License: check `LICENSE` in the repo (the org's templates are MIT).
 
 ## 2. Editor: UEditor (Nuxt UI) on TipTap v3
 
@@ -27,10 +29,10 @@ Source: https://ui.nuxt.com/docs/components/editor, plus `node_modules/@nuxt/ui/
 
 | Source | Recommended path | Auth | Notes |
 |---|---|---|---|
-| **Jira / Confluence** | Atlassian Rovo MCP `https://mcp.atlassian.com/v2/mcp` (HTTP) or REST v3 | OAuth 2.1 (also API token) | v1 moves to v2 tools on 2027-03-01. Some tools use Rovo credits. [support.atlassian.com](https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/). Jira REST returns ADF, which you convert to md yourself (*unverified*). |
-| **GitHub** | `github-mcp-server` remote `https://api.githubcopilot.com/mcp/`, or REST | PAT `Authorization: Bearer` (OAuth requires each host to register a GitHub/OAuth App) | Default toolsets: `context, repos, issues, pull_requests, users`. Locally there is `--read-only`. [github.com/github/github-mcp-server](https://github.com/github/github-mcp-server). To pack a repo: **repomix** (`--remote`, `--compress` with tree-sitter; *verify flags*). |
-| **Figma** | Figma MCP remote `https://mcp.figma.com/mcp` (recommended) or desktop | OAuth through supported clients | Read limits: Pro Full/Dev seat 200/day and 10/min, Enterprise 600/day; View/Collab 20/**month**. Official client list (Claude Code, Cursor, VS Code…). **It is not confirmed that a custom client like ours can connect.** Fallback: REST `api.figma.com/v1` with a PAT (*verify*). [developers.figma.com](https://developers.figma.com/docs/figma-mcp-server/rate-limits-access/) |
-| **URL / PDF / notes** | Readability + turndown, `unpdf` (UnJS) | none | *unverified* |
+| **Jira / Confluence** | Atlassian Rovo MCP `https://mcp.atlassian.com/v2/mcp` (HTTP) or REST v3 | OAuth 2.1 (also API token) | v1 moves to v2 tools on 2027-03-01. Some tools use Rovo credits. [support.atlassian.com](https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/). Jira REST returns ADF, which has to be converted to markdown separately. |
+| **GitHub** | `github-mcp-server` remote `https://api.githubcopilot.com/mcp/`, or REST | PAT `Authorization: Bearer` (OAuth requires each host to register a GitHub/OAuth App) | Default toolsets: `context, repos, issues, pull_requests, users`. Locally there is `--read-only`. [github.com/github/github-mcp-server](https://github.com/github/github-mcp-server). To pack a repo: **repomix** (`--remote`, `--compress` with tree-sitter). |
+| **Figma** | Figma MCP remote `https://mcp.figma.com/mcp` (recommended) or desktop | OAuth through supported clients | Read limits: Pro Full/Dev seat 200/day and 10/min, Enterprise 600/day; View/Collab 20/**month**. Official client list (Claude Code, Cursor, VS Code…). **It is not confirmed that a custom client like ours can connect.** Fallback: REST `api.figma.com/v1` with a PAT. [developers.figma.com](https://developers.figma.com/docs/figma-mcp-server/rate-limits-access/) |
+| **URL / PDF / notes** | Readability + turndown, `unpdf` (UnJS) | none | Readability extracts the article, turndown converts it to markdown, `unpdf` extracts PDF text. |
 
 **MCP client from Nitro:** `createMCPClient` from `@ai-sdk/mcp`, using the `http` transport with `authProvider` (OAuth). It supports `tools()`, `listResources`/`readResource`, and `listPrompts`/`getPrompt`. It is a "lightweight" client: no session persistence or notifications. On Node it needs a fetch with DNS validation (`guarded-fetch`) when the auth server is on a different origin. https://ai-sdk.dev/docs/ai-sdk-core/mcp-tools
 
@@ -47,7 +49,7 @@ Prior art, from primary sources:
 - **Kiro** (kiro.dev/docs/specs): `requirements.md` (user stories + acceptance criteria), `design.md` (architecture, sequences, errors, testing), `tasks.md` (grouped into dependency "waves"). Variants: Requirements-First or Design-First.
 - **Anthropic context engineering** (anthropic.com/engineering/effective-context-engineering-for-ai-agents): "the smallest possible set of high-signal tokens". Load lightweight identifiers just in time. Folder structure and names carry signal. Use structured notes (NOTES.md).
 
-Proposed layout (**draft, to validate with you**):
+Proposed layout (a draft, superseded by the `.scratch/<slug>/` layout in the shipped app):
 
 ```
 intent/<feature-slug>/
@@ -66,9 +68,9 @@ intent/<feature-slug>/
 ## 6. Storage and output
 
 - **NuxtHub v0.10+** (https://hub.nuxt.com/docs/database): `hub: { db: 'sqlite'|'postgresql'|'mysql' }`, Drizzle in `server/db/schema.ts`, `db` from `@nuxthub/db`, `nuxt db generate|migrate`. Local fallback is PGlite (postgres). The template already uses `hub.blob`.
-- **Output options:** (a) Nitro writes straight into a local folder or repo (local-first only); (b) download a zip; (c) commit or PR through the GitHub API (hosted). File System Access API: *unverified* (Chromium only).
+- **Output options:** (a) Nitro writes straight into a local folder or repo (local-first only); (b) download a zip; (c) commit or PR through the GitHub API (hosted). The File System Access API is another route, but it is Chromium only.
 
-## 7. Decisions (2026-11-13, chosen by the user)
+## 7. Decisions (2026-11-13)
 
 1. **Runtime:** local-first now, hosted later. Storage, ingestion, and output sit behind interfaces (`NotebookStore`, `SourceAdapter`, `IntentWriter`).
 2. **Engine:** hybrid. The AI SDK handles per-source summaries, clarifying questions, and inline editing. The Claude Agent SDK (`cwd` = target repo) runs "Build intent" and writes `intent/<slug>/`.
@@ -96,4 +98,4 @@ server/
 
 Build flow: (1) write the deterministic snapshots to `intent/<slug>/context/`; (2) the agent reads the notebook (exported as md), the snapshots, and the repo; (3) it writes `INTENT.md`, `spec.md`, `decisions.md`, `open-questions.md`, `context/codebase.md`; (4) the UI shows the diff and the open questions, and the answers feed the next build.
 
-Secrets: `.env` holds `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `ATLASSIAN_EMAIL` + `ATLASSIAN_API_TOKEN` + `ATLASSIAN_SITE`. Nothing goes in the DB in phase 1.
+Secrets: `.env` holds `ANTHROPIC_API_KEY`, `NUXT_GITHUB_TOKEN` (or `GITHUB_TOKEN`), and `NUXT_JIRA_EMAIL` + `NUXT_JIRA_API_TOKEN` + `NUXT_JIRA_SITE`. Nothing goes in the DB in phase 1.

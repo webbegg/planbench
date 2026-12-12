@@ -9,7 +9,7 @@ describe('parseBrigadevFeatureDoc', () => {
   const byId = Object.fromEntries(parsed.tasks.map(t => [t.id, t]))
 
   it('uses the first heading as the title', () => {
-    expect(parsed.title).toBe('Intent Notebook')
+    expect(parsed.title).toBe('Invoice Export')
   })
 
   it('reads every task line in order', () => {
@@ -35,9 +35,9 @@ describe('parseBrigadevFeatureDoc', () => {
   })
 
   it('takes the task text as title and everything after the status as evidence', () => {
-    expect(byId.T1!.title).toBe('bring in the editor template (minus collaboration/image upload)')
-    expect(byId.T1!.evidence).toBe('(a1ab9cd, 29047e4, swrv pin). CSRF regression: RED with 5 failures → GREEN 14/14.')
-    expect(byId.T10!.evidence).toBe('(no ANTHROPIC_API_KEY).')
+    expect(byId.T1!.title).toBe('add the CSV serializer (minus streaming support)')
+    expect(byId.T1!.evidence).toBe('(a1ab9cd, 29047e4, lockfile pin). Regression test: RED with 5 failures → GREEN 14/14.')
+    expect(byId.T10!.evidence).toBe('(no API key).')
     expect(byId.T11!.evidence).toBeUndefined()
     expect(byId.T11!.note).toBe('delegated (context backstop)')
   })
@@ -49,12 +49,12 @@ describe('parseBrigadevFeatureDoc', () => {
 
   it('reads the log and the specs', () => {
     expect(parsed.log).toEqual([
-      'L1 (2026-11-13): "research how to build an app"',
-      'L2 (2026-11-13): dialog decisions: local-first now, hosted later.',
-      'L3: Storage deviates from research.'
+      'L1 (2026-01-10): "start the invoice export"',
+      'L2 (2026-01-10): decisions: CSV first, XLSX later.',
+      'L3: Serializer deviates from the first sketch.'
     ])
     expect(parsed.specs?.map(s => s.id)).toEqual(['S1', 'S2', 'S7'])
-    expect(parsed.specs?.[2]?.text).toBe('"track the status and the progress of the implementation". Decision: "Both: protocol + brigadev adapter".')
+    expect(parsed.specs?.[2]?.text).toBe('"Show the progress of a long export". Decision: "Stream the file and report progress".')
   })
 
   it('counts tasks by status', () => {

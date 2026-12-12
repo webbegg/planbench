@@ -15,7 +15,7 @@ const approved = (fingerprint: string, upstream: Partial<Record<StageKey, string
 const byKey = (states: ReturnType<typeof computeStageStates>) => Object.fromEntries(states.map(s => [s.key, s]))
 
 describe('stagesFor', () => {
-  it('runs the full pipeline in course order for normal and high risk', () => {
+  it('runs the full pipeline in pipeline order for normal and high risk', () => {
     expect(stagesFor('normal')).toEqual(['research', 'spec', 'design', 'plan'])
     expect(stagesFor('high')).toEqual(['research', 'spec', 'design', 'plan'])
   })
