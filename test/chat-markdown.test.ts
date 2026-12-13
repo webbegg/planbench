@@ -24,9 +24,12 @@ describe('parseInline', () => {
 
   it('leaves underscores inside words alone and stays fast on unclosed markers', () => {
     expect(parseInline('my__init__file')).toEqual([{ type: 'text', text: 'my__init__file' }])
+    // Capped spans keep this linear: about 90 ms on a laptop for 40,000 unclosed markers. An
+    // uncapped span pattern is quadratic and takes seconds here, so the budget is wide enough for
+    // a slow CI runner and still far below the regression it guards against
     const started = performance.now()
-    parseChatMarkdown('**a '.repeat(10000))
-    expect(performance.now() - started).toBeLessThan(150)
+    parseChatMarkdown('**a '.repeat(40000))
+    expect(performance.now() - started).toBeLessThan(2000)
   })
 
   it('keeps raw HTML as text', () => {
