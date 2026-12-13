@@ -13,9 +13,14 @@ const aiStatus = useAiStatus()
     <template #left>
       <NuxtLink
         to="/"
-        class="focus-visible:outline-3 outline-primary/25 rounded-md p-1 -ms-1"
+        class="flex items-center gap-2 focus-visible:outline-3 outline-primary/25 rounded-md p-1 -ms-1"
+        aria-label="planbench home"
       >
-        <AppLogo class="w-auto h-6 shrink-0" />
+        <UIcon
+          name="i-lucide-list-checks"
+          class="size-5 shrink-0 text-primary"
+        />
+        <span class="text-lg font-bold tracking-tight text-highlighted">planbench</span>
       </NuxtLink>
 
       <slot name="left" />
