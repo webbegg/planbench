@@ -8,7 +8,7 @@ A notebook to plan a feature against its repository and hand task tickets to cod
 [![Nuxt UI](https://img.shields.io/badge/Nuxt%20UI-4-00DC82?logo=nuxt&logoColor=white)](https://ui.nuxt.com)
 [![TypeScript](https://img.shields.io/badge/language-TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 
-<!-- screenshot -->
+![planbench feature notebook](docs/screenshots/notebook.png)
 
 ## Why
 
@@ -41,6 +41,16 @@ Built on the [Nuxt UI editor template](https://github.com/nuxt-ui-templates/edit
 - A **Progress** tab combining ticket statuses, repo commits and brigadev feature docs ([Track implementation progress](#track-implementation-progress)).
 - AI authentication through an API key or, for personal use, your local Claude Code login ([AI auth](#ai-auth)).
 - Local-first security: loopback-only host check and CSRF guard ([Security model](#security-model-local-first)).
+
+## Screenshots
+
+![Implementation plan with task ticket progress](docs/screenshots/plan.png)
+
+The approved implementation plan next to the **Progress** tab, which tracks the task tickets generated from it.
+
+![Repo-aware triage](docs/screenshots/triage.png)
+
+**Triage** reads the linked repository and the resources, recommends a planning depth and raises open questions you can answer or defer.
 
 ## Quick start
 
